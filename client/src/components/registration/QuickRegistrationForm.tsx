@@ -577,62 +577,39 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
           </h2>
         </div>
         <div className="p-4 sm:p-6">
-          {!isCalling ? (
-            <>
-              <PassportUploader
-                onImageUploaded={performOCR}
-                isProcessing={isProcessing}
-                processingComplete={processingComplete}
-                passportImage={passportImage}
-                ocrProgress={ocrProgress}
-              />
-              {passportImage && !processingComplete && !isProcessing && (
-                <div className="mt-4 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError(null);
-                      setProcessingComplete(true);
-                    }}
-                    className="text-xs font-bold text-primary hover:underline uppercase tracking-wider block"
-                  >
-                    Fill the form manually (keeps passport image)
-                  </button>
-                </div>
-              )}
-              <div className="mt-6 border-t border-border pt-6">
-                <div className="animate-fade-in-up">
-                  <div className="flex items-center gap-3 mb-5">
-                    <div className="w-1 h-6 bg-primary rounded-full" />
-                    <h3 className="text-lg font-semibold text-text-primary">Extracted Passport Data</h3>
-                    {processingComplete && (
-                      <span className="px-2.5 py-0.5 bg-success-light text-green-700 text-xs font-medium rounded-full animate-scale-pop">
-                        Auto-filled
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                    <Input
-                      label="FULL NAME"
-                      value={fullName}
-                      onChange={onFullNameChange}
-                      placeholder="Enter full name"
-                      required
-                    />
-                    <Input
-                      label="Passport Number"
-                      value={passportData.passportNumber}
-                      onChange={(e) => handlePassportChange('passportNumber', e.target.value)}
-                      placeholder="Enter passport number"
-                      required
-                    />
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
+          <PassportUploader
+            onImageUploaded={performOCR}
+            isProcessing={isProcessing}
+            processingComplete={processingComplete}
+            passportImage={passportImage}
+            ocrProgress={ocrProgress}
+          />
+          {passportImage && !processingComplete && !isProcessing && (
+            <div className="mt-4 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setProcessingComplete(true);
+                }}
+                className="text-xs font-bold text-primary hover:underline uppercase tracking-wider block"
+              >
+                Fill the form manually (keeps passport image)
+              </button>
+            </div>
+          )}
+          <div className="mt-6 border-t border-border pt-6">
             <div className="animate-fade-in-up">
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-1 h-6 bg-primary rounded-full" />
+                <h3 className="text-lg font-semibold text-text-primary">Extracted Passport Data</h3>
+                {processingComplete && (
+                  <span className="px-2.5 py-0.5 bg-success-light text-green-700 text-xs font-medium rounded-full animate-scale-pop">
+                    Auto-filled
+                  </span>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
                 <Input
                   label="FULL NAME"
@@ -650,7 +627,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
                 />
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -888,18 +865,6 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
         </div>
         <div className="p-4 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {isCalling && (
-              <FileUpload
-                label="Passport Scan"
-                shape="rect"
-                compact
-                preview={passportImage}
-                onFileSelect={(file) => handleFileAsDataURL(file, (base64) => setPassportImage(base64))}
-                onClear={() => setPassportImage(null)}
-                helperText="Passport Scan Image — Max 50MB"
-                required
-              />
-            )}
             {isCalling && (
               <FileUpload
                 label="Face Photo"
