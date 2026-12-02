@@ -243,6 +243,7 @@ export async function ensureDatabaseSchema() {
         \`numberOfChildren\` INT NOT NULL DEFAULT 0,
         \`passportImageUrl\` LONGTEXT NULL,
         \`religion\` VARCHAR(191) NULL,
+        \`phone\` VARCHAR(191) NULL,
         \`relativePhones\` JSON NULL,
         \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`verificationStatus\` VARCHAR(191) NOT NULL DEFAULT 'pending',
@@ -536,6 +537,7 @@ export async function ensureDatabaseSchema() {
     { name: 'videoUrl', type: 'VARCHAR(500) NULL' },
     { name: 'registeredById', type: 'VARCHAR(191) NULL' },
     { name: 'languages', type: 'JSON NULL' },
+    { name: 'phone', type: 'VARCHAR(191) NULL' },
     { name: 'allowVideo', type: 'TINYINT(1) NOT NULL DEFAULT 0' }
   ];
 

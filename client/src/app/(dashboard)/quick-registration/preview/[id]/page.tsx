@@ -24,8 +24,9 @@ interface QuickRegistration {
   maritalStatus: string | null;
   numberOfChildren: number;
   religion: string | null;
+  phone?: string | null;
   relativePhones: string[] | null;
-  broker: { id: string; name: string } | null;
+  broker: { id: string; name: string; phone?: string | null } | null;
   cocDocumentUrl: string | null;
   labourId: string | null;
   candidateIdImageUrl: string | null;
@@ -109,6 +110,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
     educationLevel: '',
     maritalStatus: '',
     numberOfChildren: 0,
+    phone: '',
     relativePhones: [] as string[],
     jobExperience: [] as { experienceStatus: string; country: string; yearsOfExperience: string }[],
     passportImageUrl: undefined as string | undefined,
@@ -255,6 +257,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
       educationLevel: reg.educationLevel || '',
       maritalStatus: reg.maritalStatus || '',
       numberOfChildren: reg.numberOfChildren || 0,
+      phone: reg.phone || '',
       relativePhones: parsedPhones,
       jobExperience: parsedExperience,
       passportImageUrl: undefined,
@@ -302,6 +305,7 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
         educationLevel: editForm.educationLevel || null,
         maritalStatus: editForm.maritalStatus || null,
         numberOfChildren: editForm.numberOfChildren,
+        phone: editForm.phone.trim() || null,
         relativePhones: editForm.relativePhones.filter(p => p.trim() !== ''),
         jobExperience: JSON.stringify(editForm.jobExperience),
         agency: editForm.agency || 'Sky',
@@ -530,7 +534,9 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
         </div>
         <div className="p-3 sm:p-4 space-y-2">
           <CopyField label="Religion" value={data.religion || ''} icon={<BookOpen size={16} />} />
+          <CopyField label="Candidate Phone" value={data.phone || ''} icon={<Phone size={16} />} />
           <CopyField label="Broker" value={data.broker?.name || ''} icon={<Users size={16} />} />
+          <CopyField label="Broker Phone" value={data.broker?.phone || ''} icon={<Phone size={16} />} />
           <CopyField label="Marital Status" value={data.maritalStatus || ''} icon={<Heart size={16} />} />
           {data.numberOfChildren > 0 && (
             <CopyField label="Number of Children" value={String(data.numberOfChildren)} icon={<Baby size={16} />} />
@@ -1057,6 +1063,20 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
                       </div>
                     )}
 
+
+                    {/* Candidate Phone */}
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                        Candidate Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter candidate phone number"
+                        value={editForm.phone || ''}
+                        onChange={e => setEditForm(prev => ({ ...prev, phone: e.target.value }))}
+                        className="w-full px-4 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 text-text-primary"
+                      />
+                    </div>
 
                     {/* Broker Connection */}
                     <div className="md:col-span-2">

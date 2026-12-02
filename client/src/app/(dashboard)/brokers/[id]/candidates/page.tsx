@@ -16,6 +16,7 @@ import { Broker } from '@/types';
 import { api } from '@/lib/api';
 import { getFileUrl, cn } from '@/lib/utils';
 import { useSession } from '@/lib/auth-client';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId, resolveCandidateOfficeId } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
@@ -54,6 +55,7 @@ interface BrokerCandidate {
 export default function BrokerCandidatesPage() {
   const params = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const brokerId = params.id as string;
   const { data: session } = useSession();
   const role = (session?.user as any)?.role;
@@ -128,6 +130,7 @@ export default function BrokerCandidatesPage() {
       });
       if (!res.ok) throw new Error('Failed to update phone number');
       setBroker(prev => prev ? { ...prev, phone: editPhoneInput.trim() || null } : prev);
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
       setEditPhoneModalOpen(false);
       showToast('Broker phone number updated!');
     } catch (err: any) {

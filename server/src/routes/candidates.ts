@@ -348,6 +348,7 @@ router.post('/promote-from-quick', async (req: Request, res: Response) => {
       }
     }
     if (qr.religion) updateData.religion = qr.religion;
+    if (qr.phone && !targetCandidate.phone) updateData.phone = qr.phone;
     if (qr.maritalStatus) updateData.maritalStatus = qr.maritalStatus;
     if (qr.numberOfChildren !== undefined && qr.numberOfChildren !== null) updateData.numberOfChildren = qr.numberOfChildren;
     if (qr.educationLevel) updateData.educationLevel = qr.educationLevel;

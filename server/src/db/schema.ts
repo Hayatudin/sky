@@ -266,6 +266,7 @@ export const quickRegistration = mysqlTable('QuickRegistration', {
   numberOfChildren: int('numberOfChildren').notNull().default(0),
   passportImageUrl: longtext('passportImageUrl'),
   religion: varchar('religion', { length: 191 }),
+  phone: varchar('phone', { length: 191 }),
   relativePhones: json('relativePhones'),
   createdAt: timestamp('createdAt', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
   verificationStatus: varchar('verificationStatus', { length: 191 }).notNull().default('pending'),

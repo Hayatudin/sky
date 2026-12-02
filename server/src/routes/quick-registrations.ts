@@ -45,7 +45,7 @@ async function enrichQR(reg: any) {
   let registeredByName = 'Walk-in';
 
   if (reg.brokerId) {
-    const [b] = await db.select({ id: broker.id, name: broker.name })
+    const [b] = await db.select({ id: broker.id, name: broker.name, phone: broker.phone })
       .from(broker).where(eq(broker.id, reg.brokerId)).limit(1);
     if (b) brokerData = b;
   }
@@ -84,9 +84,9 @@ async function enrichQRMany(regs: any[]) {
 
   // Batch fetch brokers
   const brokerIds = [...new Set(regs.map(r => r.brokerId).filter(Boolean))];
-  const brokerMap = new Map<string, { id: string; name: string }>();
+  const brokerMap = new Map<string, { id: string; name: string; phone: string | null }>();
   if (brokerIds.length > 0) {
-    const brokers = await db.select({ id: broker.id, name: broker.name })
+    const brokers = await db.select({ id: broker.id, name: broker.name, phone: broker.phone })
       .from(broker).where(inArray(broker.id, brokerIds));
     brokers.forEach(b => brokerMap.set(b.id, b));
   }
@@ -294,6 +294,7 @@ router.post('/', async (req: Request, res: Response) => {
         numberOfChildren: parseInt(body.numberOfChildren) || 0,
         passportImageUrl,
         religion: body.religion || null,
+        phone: body.phone ? String(body.phone).trim() : null,
         brokerId: body.brokerId || null,
         cocDocumentUrl: cocDocumentUrl || null,
         labourId: body.labourId || null,
@@ -307,6 +308,19 @@ router.post('/', async (req: Request, res: Response) => {
         allowVideo: body.allowVideo ? true : false,
         registeredById
       });
+
+      // Save broker phone if provided and the broker does not already have one
+      if (body.brokerId && typeof body.brokerPhone === 'string' && body.brokerPhone.trim()) {
+        const cleanBrokerPhone = body.brokerPhone.trim();
+        const existingBroker = await tx.query.broker.findFirst({
+          where: eq(broker.id, body.brokerId)
+        });
+        if (existingBroker && (!existingBroker.phone || !existingBroker.phone.trim())) {
+          await tx.update(broker)
+            .set({ phone: cleanBrokerPhone })
+            .where(eq(broker.id, body.brokerId));
+        }
+      }
 
       const txReg = await tx.select().from(quickRegistration)
         .where(eq(quickRegistration.id, generatedId)).limit(1);
@@ -384,6 +398,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (body.numberOfChildren !== undefined) updateData.numberOfChildren = parseInt(body.numberOfChildren) || 0;
     if (passportImageUrl !== undefined) updateData.passportImageUrl = passportImageUrl;
     if (body.religion !== undefined) updateData.religion = body.religion;
+    if (body.phone !== undefined) updateData.phone = body.phone ? String(body.phone).trim() : null;
     if (body.brokerId !== undefined) updateData.brokerId = body.brokerId || null;
     
     if (cocDocumentUrl !== undefined) updateData.cocDocumentUrl = cocDocumentUrl;
@@ -413,6 +428,19 @@ router.put('/:id', async (req: Request, res: Response) => {
       await tx.update(quickRegistration)
         .set(updateData)
         .where(eq(quickRegistration.id, id));
+
+      const targetBrokerId = body.brokerId !== undefined ? body.brokerId : existing.brokerId;
+      if (targetBrokerId && typeof body.brokerPhone === 'string' && body.brokerPhone.trim()) {
+        const cleanBrokerPhone = body.brokerPhone.trim();
+        const existingBroker = await tx.query.broker.findFirst({
+          where: eq(broker.id, targetBrokerId)
+        });
+        if (existingBroker && (!existingBroker.phone || !existingBroker.phone.trim())) {
+          await tx.update(broker)
+            .set({ phone: cleanBrokerPhone })
+            .where(eq(broker.id, targetBrokerId));
+        }
+      }
 
       const txUpdated = await tx.select().from(quickRegistration)
         .where(eq(quickRegistration.id, id)).limit(1);

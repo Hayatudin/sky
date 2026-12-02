@@ -111,10 +111,39 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Calling role custom state variables
+  // Phone states
   const [facePhotoUrl, setFacePhotoUrl] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
+  const [brokerPhone, setBrokerPhone] = useState('');
   const [additionalPhones, setAdditionalPhones] = useState<string[]>([]);
+  const lastSyncedBrokerRef = React.useRef<{ id: string; phone: string } | null>(null);
+
+  const selectedBrokerObj = brokers.find(b => b.id === selectedBrokerId);
+  const hasExistingBrokerPhone = Boolean(selectedBrokerObj?.phone && selectedBrokerObj.phone.trim());
+
+  // Automatically load phone number when a broker is selected, without wiping user input on background refetch
+  useEffect(() => {
+    if (!selectedBrokerId) {
+      lastSyncedBrokerRef.current = null;
+      setBrokerPhone('');
+      return;
+    }
+    const matched = brokers.find(b => b.id === selectedBrokerId);
+    if (!matched) return;
+    const fetchedPhone = matched.phone?.trim() || '';
+
+    if (lastSyncedBrokerRef.current?.id !== selectedBrokerId) {
+      lastSyncedBrokerRef.current = { id: selectedBrokerId, phone: fetchedPhone };
+      setBrokerPhone(fetchedPhone);
+    } else if (fetchedPhone && fetchedPhone !== lastSyncedBrokerRef.current.phone) {
+      setBrokerPhone(prev => {
+        const prevTrimmed = prev.trim();
+        const wasUntouched = !prevTrimmed || prevTrimmed === lastSyncedBrokerRef.current?.phone;
+        lastSyncedBrokerRef.current = { id: selectedBrokerId, phone: fetchedPhone };
+        return wasUntouched ? fetchedPhone : prev;
+      });
+    }
+  }, [selectedBrokerId, brokers]);
 
   // Experience states (only for Calling role)
   const [hasExperience, setHasExperience] = useState('no');
@@ -313,8 +342,8 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
       return;
     }
 
-    if (isCalling && !phone.trim()) {
-      setError('Primary Phone Number is required.');
+    if (!phone.trim()) {
+      setError(isCalling ? 'Primary Phone Number is required.' : 'Candidate Phone Number is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -383,7 +412,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
       return;
     }
 
-    if (!isFenero && isKadra && !videoUrl) {
+    if (!isCalling && isDocRequired && !videoUrl) {
       setError('Candidate Video is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -489,7 +518,9 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
             numberOfChildren,
             passportImageUrl: compPassport,
             religion,
+            phone: phone.trim(),
             brokerId: selectedBrokerId || null,
+            brokerPhone: brokerPhone.trim() || null,
             relativePhones: null,
             cocDocumentUrl: compCoc,
             labourId: compLabour,
@@ -521,6 +552,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
         router.push(`/candidates/${data.id}`);
       } else {
         queryClient.invalidateQueries({ queryKey: ['quick-registrations'] });
+        queryClient.invalidateQueries({ queryKey: ['brokers'] });
         router.push(`/quick-registration/preview/${data.id}`);
       }
     } catch (err: any) {
@@ -682,6 +714,69 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
                 />
               )}
             </div>
+
+            {/* Candidate Phone & Broker Phone (Entry page) */}
+            {!isCalling && (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
+                    Candidate Phone Number <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Input
+                      placeholder="Enter candidate phone number"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      className="pr-10"
+                      required
+                    />
+                    <Phone className="absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={16} />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider">
+                      Broker Phone Number
+                    </label>
+                    {selectedBrokerId && (
+                      hasExistingBrokerPhone ? (
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          Auto-filled from broker
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                          Will save to broker
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      placeholder={
+                        !selectedBrokerId
+                          ? 'Select a broker first...'
+                          : hasExistingBrokerPhone
+                          ? 'Loaded from broker'
+                          : 'Enter broker phone number'
+                      }
+                      value={brokerPhone}
+                      onChange={(e) => setBrokerPhone(e.target.value)}
+                      disabled={!selectedBrokerId}
+                      readOnly={hasExistingBrokerPhone}
+                      className={
+                        hasExistingBrokerPhone
+                          ? 'pr-10 bg-emerald-50/40 font-semibold text-text-primary'
+                          : !selectedBrokerId
+                          ? 'pr-10 bg-gray-100/80 cursor-not-allowed'
+                          : 'pr-10'
+                      }
+                    />
+                    <Phone className="absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={16} />
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Religion */}
             <div>
@@ -935,7 +1030,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
             />
             {!isCalling && isDocRequired && (
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider">Candidate Video {isKadra && <span className="text-red-500">*</span>}</label>
+                <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider">Candidate Video <span className="text-red-500">*</span></label>
                 {videoUrl && (videoUrl.startsWith('http://') || videoUrl.startsWith('https://')) ? (
                   <div className="space-y-2">
                     <div className="relative">
@@ -944,7 +1039,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
                         value={videoUrl}
                         onChange={e => setVideoUrl(e.target.value)}
                         className="pr-10"
-                        required={isKadra}
+                        required
                       />
                       <Video className="absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={16} />
                     </div>
@@ -975,7 +1070,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
                       onFileSelect={(file) => handleFileAsDataURL(file, (base64) => setVideoUrl(base64), 50 * 1024 * 1024)}
                       onClear={() => setVideoUrl(null)}
                       helperText="MP4, WebM or MOV — Max 50MB"
-                      required={isKadra}
+                      required
                     />
                   </div>
                 )}

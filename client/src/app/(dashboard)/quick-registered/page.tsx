@@ -36,6 +36,7 @@ interface QuickReg {
   givenNames: string;
   nationality: string | null;
   religion: string | null;
+  phone?: string | null;
   registeredBy?: string | null;
   gender: string | null;
   jobExperience: string | null;
@@ -197,6 +198,7 @@ export default function QuickRegisteredPage() {
     educationLevel: '',
     maritalStatus: '',
     numberOfChildren: 0,
+    phone: '',
     relativePhones: [] as string[],
     jobExperience: [] as { experienceStatus: string; country: string; yearsOfExperience: string }[],
     passportImageUrl: undefined as string | undefined,
@@ -722,6 +724,7 @@ export default function QuickRegisteredPage() {
       educationLevel: reg.educationLevel || '',
       maritalStatus: reg.maritalStatus || '',
       numberOfChildren: reg.numberOfChildren || 0,
+      phone: reg.phone || '',
       relativePhones: parsedPhones,
       jobExperience: parsedExperience,
       passportImageUrl: undefined,
@@ -769,6 +772,7 @@ export default function QuickRegisteredPage() {
         educationLevel: editForm.educationLevel || null,
         maritalStatus: editForm.maritalStatus || null,
         numberOfChildren: editForm.numberOfChildren,
+        phone: editForm.phone.trim() || null,
         relativePhones: editForm.relativePhones.filter(p => p.trim() !== ''),
         jobExperience: JSON.stringify(editForm.jobExperience),
         agency: editForm.agency || 'Sky',
@@ -1534,6 +1538,20 @@ export default function QuickRegisteredPage() {
                         placeholder="Enter Labour ID Number"
                         value={editForm.labourId || ''}
                         onChange={e => setEditForm(prev => ({ ...prev, labourId: e.target.value }))}
+                        className="w-full px-4 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 text-text-primary"
+                      />
+                    </div>
+
+                    {/* Candidate Phone */}
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">
+                        Candidate Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter candidate phone number"
+                        value={editForm.phone || ''}
+                        onChange={e => setEditForm(prev => ({ ...prev, phone: e.target.value }))}
                         className="w-full px-4 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 text-text-primary"
                       />
                     </div>
