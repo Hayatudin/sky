@@ -186,7 +186,10 @@ router.get('/candidates', async (req: Request, res: Response) => {
 
     const dbCandidatesList = await db.query.candidate.findMany({
       where: and(...conditions),
-      orderBy: (c, { desc }) => [desc(c.registeredAt)],
+      orderBy: (c, { asc }) => [
+        asc(sql`COALESCE(${c.visaDate}, ${c.registeredAt})`),
+        asc(c.registeredAt)
+      ],
     });
 
     // Batch fetch relations — MySQL 5.7 compatible (no lateral joins)

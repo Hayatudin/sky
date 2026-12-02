@@ -592,7 +592,20 @@ export default function AgencyContractsPage() {
       }
     }
 
-    return list;
+    const getSortTime = (c: AgencyCandidate) => {
+      const raw = c.visaDate || c.registeredAt;
+      if (!raw) return Number.MAX_SAFE_INTEGER;
+      const t = new Date(raw).getTime();
+      return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+    };
+
+    return [...list].sort((a, b) => {
+      const diff = getSortTime(a) - getSortTime(b);
+      if (diff !== 0) return diff;
+      const regA = a.registeredAt ? new Date(a.registeredAt).getTime() : 0;
+      const regB = b.registeredAt ? new Date(b.registeredAt).getTime() : 0;
+      return (isNaN(regA) ? 0 : regA) - (isNaN(regB) ? 0 : regB);
+    });
   }, [candidates, searchQuery, activeTab, filterReligion, filterJob, filterMinAge, filterMaxAge, isSuperAdmin]);
 
   const totalPages = Math.ceil(filteredCandidates.length / ITEMS_PER_PAGE) || 1;
