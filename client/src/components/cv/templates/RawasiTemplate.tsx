@@ -54,7 +54,12 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
         />
 
         {/* ─── Content on top of background ─── */}
-        <div className="relative z-10 px-[10mm]" style={{ paddingTop: '160px' }}>
+        <div className="relative z-10 px-[10mm]" style={{ paddingTop: '150px' }}>
+
+          {/* Broker Name */}
+          <div className="text-left text-[14px] font-bold italic px-1 mb-1.5 uppercase">
+            {candidate.broker?.name || ''}
+          </div>
 
           {/* ═══════ TOP TABLE: Position / Country / CV NO / Full Name / Mobile ═══════ */}
           <table className="border-collapse mb-0" style={{ width: '75%' }}>
@@ -236,7 +241,7 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
           </div>
 
           {/* ═══════ PREVIOUS EMPLOYMENT ABROAD ═══════ */}
-          <div className="mt-5">
+          <div className="mt-3">
             <div className="font-bold text-[16px] mb-1 underline">PREVIOUS EMPLOYMENT ABROAD</div>
             <table className="border-collapse" style={{ width: '72%' }}>
               <thead>
@@ -265,7 +270,7 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
           </div>
 
           {/* ═══════ LANGUAGE SECTION ═══════ */}
-          <div className="mt-5 flex gap-6">
+          <div className="mt-3 flex gap-6">
             <div style={{ width: '50%' }}>
               <table className="w-full border-collapse">
                 <thead>

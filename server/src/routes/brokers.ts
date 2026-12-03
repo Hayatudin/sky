@@ -331,6 +331,7 @@ router.get('/:id/candidates', async (req: Request, res: Response) => {
       isLocked,
       candidates: candidatesList.map((c: any) => ({
         ...c,
+        broker: { id: brokerRecord.id, name: brokerRecord.name, phone: brokerRecord.phone ?? null },
         price: isSuperAdmin ? (c.price ?? null) : null,
         generatedCVs: cvsMap.get(c.id) || [],
       })),
