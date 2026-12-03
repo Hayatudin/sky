@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
 import { CV_TEMPLATES, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import { queryClient } from '@/lib/queryClient';
 
 const TEMPLATES = CV_TEMPLATES;
 
@@ -368,6 +369,7 @@ export default function BackupPage() {
       
       // Remove from the local cvs array because they are no longer in backup
       setCvs(prev => prev.filter(c => c.candidateId !== cv.candidateId));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
       showToast('Candidate restored to active CV folders');
     } catch {
       showToast('Failed to restore candidate', 'error');

@@ -16,6 +16,7 @@ import { ROUTE_ACCESS, type Role } from '@/lib/role-config';
 
 import { useCandidates } from '@/hooks/useCandidates';
 import { useQuickRegistrations } from '@/hooks/useQuickRegistrations';
+import { queryClient } from '@/lib/queryClient';
 
 const MUSANED_URL = 'https://accounts.wahid.sa/auth/realms/wahid/protocol/openid-connect/auth?client_id=etawtheeq-fe&redirect_uri=https%3A%2F%2Ftawtheeq.musaned.com.sa%2Flogin&state=1afbc6a5-ab04-454a-864e-2139d00d05a5&response_mode=fragment&response_type=code&scope=openid&nonce=c08d47d0-27af-41b3-8812-5ea7548fd14e&code_challenge=mlx9pnpSqR2PmNC1onUouVnZeV3FM3T2f8ELMWSHvds&code_challenge_method=S256';
 
@@ -117,6 +118,7 @@ export default function DashboardPage() {
         status: !current ? 'visa selected' : 'pending',
         visaOrContractNumber: bodyPayload.visaOrContractNumber 
       } : c));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch { alert('Failed to update status'); }
   };
 
@@ -127,6 +129,7 @@ export default function DashboardPage() {
       const res = await api(`/api/candidates/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
       setAllCandidates(prev => prev.filter(c => c.id !== id));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch { alert('Failed to delete candidate'); }
   };
 

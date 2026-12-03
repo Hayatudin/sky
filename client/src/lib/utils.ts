@@ -121,3 +121,19 @@ export function hasWorkExperience(candidate: any): boolean {
   });
 }
 
+/**
+ * Counts available candidates under a broker, excluding visa-selected candidates.
+ */
+export function getBrokerAvailableCandidateCount(broker: {
+  candidates?: Array<{ visaSelected?: boolean | null }>;
+  _count?: { candidates?: number; availableCandidates?: number };
+}): number {
+  if (typeof broker?._count?.availableCandidates === 'number') {
+    return broker._count.availableCandidates;
+  }
+  if (Array.isArray(broker?.candidates)) {
+    return broker.candidates.filter(c => c.visaSelected !== true).length;
+  }
+  return broker?._count?.candidates || 0;
+}
+

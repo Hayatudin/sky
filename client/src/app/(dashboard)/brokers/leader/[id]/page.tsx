@@ -13,7 +13,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { Broker, Leader } from '@/types';
 import { useSession } from '@/lib/auth-client';
-import { cn } from '@/lib/utils';
+import { cn, getBrokerAvailableCandidateCount } from '@/lib/utils';
 import { getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATES } from '@/lib/cv-templates';
 
 export default function LeaderBrokersPage() {
@@ -529,7 +529,7 @@ export default function LeaderBrokersPage() {
           <div>
             <p className="text-[10px] text-text-tertiary uppercase font-black tracking-tighter mb-1">Impact score</p>
             <p className="text-3xl font-black text-text-primary leading-none tabular-nums">
-              {broker._count?.candidates || 0}
+              {getBrokerAvailableCandidateCount(broker)}
             </p>
           </div>
           <button

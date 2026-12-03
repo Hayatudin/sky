@@ -14,6 +14,7 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { authClient } from '@/lib/auth-client';
 
 import { useCandidates } from '@/hooks/useCandidates';
+import { queryClient } from '@/lib/queryClient';
 import { getTemplateOptionsForAgency, getUserMajorAgency, resolveCandidateOfficeId } from '@/lib/cv-templates';
 
 function isLabourIdFile(val: string | null | undefined): boolean {
@@ -274,6 +275,7 @@ export default function CandidatesPage() {
         status: !current ? 'visa selected' : 'pending',
         visaOrContractNumber: bodyPayload.visaOrContractNumber 
       } : c));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update status'); 
@@ -330,6 +332,7 @@ export default function CandidatesPage() {
       const res = await api(`/api/candidates/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
       setCandidates(prev => prev.filter(c => c.id !== id));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch { alert('Failed to delete candidate'); }
   };
 

@@ -71,6 +71,7 @@ router.get('/', async (req: Request, res: Response) => {
       fullBodyPhotoUrl: candidate.fullBodyPhotoUrl,
       brokerId: candidate.brokerId,
       majorAgency: candidate.majorAgency,
+      visaSelected: candidate.visaSelected,
     }).from(candidate);
 
     // Filter candidates: keep if they belong to this agency
@@ -99,19 +100,26 @@ router.get('/', async (req: Request, res: Response) => {
       });
     }
 
-    const augmented = brokersList.map((b: any) => ({
-      id: b.id,
-      name: b.name,
-      phone: b.phone ?? null,
-      leaderId: b.leaderId,
-      isLocked: lockMap[b.id] ?? b.isLocked ?? false,
-      isVip: b.isVip,
-      majorAgency: b.majorAgency,
-      createdAt: typeof b.createdAt === 'string' ? b.createdAt : b.createdAt.toISOString(),
-      candidates: candidatesByBrokerId.get(b.id) || [],
-      leader: b.leaderId ? (leaderMap.get(b.leaderId) || null) : null,
-      _count: { candidates: (candidatesByBrokerId.get(b.id) || []).length },
-    }));
+    const augmented = brokersList.map((b: any) => {
+      const brokerCandidates = candidatesByBrokerId.get(b.id) || [];
+      const availableCandidatesCount = brokerCandidates.filter(c => c.visaSelected !== true).length;
+      return {
+        id: b.id,
+        name: b.name,
+        phone: b.phone ?? null,
+        leaderId: b.leaderId,
+        isLocked: lockMap[b.id] ?? b.isLocked ?? false,
+        isVip: b.isVip,
+        majorAgency: b.majorAgency,
+        createdAt: typeof b.createdAt === 'string' ? b.createdAt : b.createdAt.toISOString(),
+        candidates: brokerCandidates,
+        leader: b.leaderId ? (leaderMap.get(b.leaderId) || null) : null,
+        _count: {
+          candidates: brokerCandidates.length,
+          availableCandidates: availableCandidatesCount,
+        },
+      };
+    });
 
     res.json(augmented);
   } catch (error: any) {

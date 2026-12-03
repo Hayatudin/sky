@@ -634,6 +634,7 @@ export default function RequestedPage() {
       } : cand));
       setCancelVisaModalId(null);
       setCancelVisaReason('');
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch { alert('Failed to update status'); }
   };
 
@@ -644,6 +645,7 @@ export default function RequestedPage() {
       const res = await api(`/api/candidates/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
       mutate(prev => prev.filter(c => c.id !== id));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
     } catch { alert('Failed to delete candidate'); }
   };
 
@@ -1267,6 +1269,7 @@ export default function RequestedPage() {
             onClose={() => setShowDirectRegistrationModal(false)}
             onSuccess={() => {
               queryClient.invalidateQueries({ queryKey: ['candidates'] });
+              queryClient.invalidateQueries({ queryKey: ['brokers'] });
               mutate();
               setShowDirectRegistrationModal(false);
             }}

@@ -12,6 +12,7 @@ export function useBrokers() {
       const json = await res.json();
       return Array.isArray(json) ? json : [];
     },
+    refetchOnMount: 'always',
   });
 
   const mutate = (updater?: Broker[] | ((prev: Broker[]) => Broker[])) => {

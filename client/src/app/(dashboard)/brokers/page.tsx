@@ -13,7 +13,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { Broker, Leader } from '@/types';
 import { useSession } from '@/lib/auth-client';
-import { cn } from '@/lib/utils';
+import { cn, getBrokerAvailableCandidateCount } from '@/lib/utils';
 import { useBrokers } from '@/hooks/useBrokers';
 import { useLeaders } from '@/hooks/useLeaders';
 import { getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATES } from '@/lib/cv-templates';
@@ -491,7 +491,7 @@ export default function BrokersPage() {
 
   const independentBrokers = filteredBrokers.filter(b => !b.leaderId);
 
-  const totalCandidates = safeBrokers.reduce((sum, b) => sum + (b._count?.candidates || 0), 0);
+  const totalAvailableCandidates = safeBrokers.reduce((sum, b) => sum + getBrokerAvailableCandidateCount(b), 0);
 
   // Render a single Broker Card (used across lists/grids)
   const renderBrokerCard = (broker: Broker) => {
@@ -704,7 +704,7 @@ export default function BrokersPage() {
           <div>
             <p className="text-[10px] text-text-tertiary uppercase font-black tracking-tighter mb-1">Impact score</p>
             <p className="text-3xl font-black text-text-primary leading-none tabular-nums">
-              {broker._count?.candidates || 0}
+              {getBrokerAvailableCandidateCount(broker)}
             </p>
           </div>
           <button
@@ -920,7 +920,7 @@ export default function BrokersPage() {
             </div>
             <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 min-w-[140px]">
               <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Total Impact</p>
-              <p className="text-3xl font-black">{totalCandidates}</p>
+              <p className="text-3xl font-black">{totalAvailableCandidates}</p>
             </div>
           </div>
         </div>

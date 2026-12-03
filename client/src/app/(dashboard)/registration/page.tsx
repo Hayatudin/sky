@@ -734,6 +734,7 @@ function RegistrationContent() {
 
       const data = await response.json();
       queryClient.invalidateQueries({ queryKey: ['candidates'] });
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
       setRegisteredCandidateId(data.id);
       setSubmitted(true);
     } catch (err) {

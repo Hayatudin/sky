@@ -553,6 +553,7 @@ export default function BrokerCandidatesPage() {
         status: !current ? 'visa selected' : 'pending',
         visaOrContractNumber: bodyPayload.visaOrContractNumber 
       } : c));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
       showToast(!current ? 'Visa Selected status updated!' : 'Visa Selection cancelled!');
     } catch (err: any) { 
       console.error(err);
@@ -613,6 +614,7 @@ export default function BrokerCandidatesPage() {
       if (!res.ok) throw new Error();
       setCandidates(prev => prev.filter(c => c.id !== candidateId));
       setSelectedIds(prev => prev.filter(id => id !== candidateId));
+      queryClient.invalidateQueries({ queryKey: ['brokers'] });
       showToast('Candidate deleted successfully');
     } catch {
       showToast('Failed to delete candidate', 'error');
@@ -1032,6 +1034,7 @@ export default function BrokerCandidatesPage() {
         setSelectedTargetBrokerId('');
         setBrokerSearchQuery('');
         setSelectedIds([]);
+        queryClient.invalidateQueries({ queryKey: ['brokers'] });
         fetchBrokerData();
       } else {
         showToast(data.error || 'Failed to move candidates', 'error');
