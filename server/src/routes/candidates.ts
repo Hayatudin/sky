@@ -410,7 +410,6 @@ router.post('/', async (req: Request, res: Response) => {
 
     // Resolve logged in user from session to populate registeredById
     let registeredById = body.registeredById || null;
-    let userRole = null;
     console.log('[DEBUG] POST /candidates - body.registeredById:', body.registeredById);
 
     let userAgency = 'Sky';
@@ -418,7 +417,6 @@ router.post('/', async (req: Request, res: Response) => {
       const session = await getSession(req);
       if (session?.user?.id) {
         registeredById = session.user.id;
-        userRole = (session?.user as any)?.role;
         userAgency = getMajorAgencyFromServerUser(session?.user);
         console.log('[DEBUG] Resolved registeredById from server session:', registeredById, 'User Name:', session.user.name, 'Agency:', userAgency);
       }
@@ -487,7 +485,7 @@ router.post('/', async (req: Request, res: Response) => {
 
 
     let finalBrokerId = body.personalInfo?.brokerId;
-    if (userRole === 'calling' || body.personalInfo?.brokerId === 'calling-broker' || body.isCalling) {
+    if (body.personalInfo?.brokerId === 'calling-broker' || body.isCalling) {
       try {
         let callingBroker = await db.query.broker.findFirst({
           where: eq(broker.name, 'Calling')
