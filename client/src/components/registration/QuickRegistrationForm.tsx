@@ -75,8 +75,7 @@ export default function QuickRegistrationForm({ forceCalling }: { forceCalling?:
   const isRihana = userEmail?.toLowerCase() === 'rihana@fenero.com';
   const isDocRequired = !isFenero || isRihana;
   const OFFICES = getTemplateOptionsForAgency(userMajorAgency);
-  const isCalling = forceCalling || (session?.user as any)?.role === 'calling';
-  const isKadra = userEmail === 'kadra@gmail.com';
+  const isCalling = Boolean(forceCalling);
 
   // Passport state
   const [passportImage, setPassportImage] = useState<string | null>(null);
