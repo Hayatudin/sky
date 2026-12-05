@@ -33,7 +33,8 @@ import { getFileUrl, getDownloadUrl, cleanLabourId, cn } from '@/lib/utils';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
-import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATE_NAMES, getTemplateComponent, resolveCandidateOfficeName } from '@/lib/cv-templates';
+import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATE_NAMES, getTemplateComponent, resolveCandidateOfficeId, resolveCandidateOfficeName } from '@/lib/cv-templates';
+import { queryClient } from '@/lib/queryClient';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
 
 const AGENCY_MAP: Record<string, string> = CV_TEMPLATE_NAMES;
@@ -116,6 +117,8 @@ export default function AgencyContractsPage() {
   const [sponsorInputVal, setSponsorInputVal] = useState<string>('');
   const [editingDestinationId, setEditingDestinationId] = useState<string | null>(null);
   const [destinationInputVal, setDestinationInputVal] = useState<string>('');
+  const [editingLabourId, setEditingLabourId] = useState<string | null>(null);
+  const [labourIdInputVal, setLabourIdInputVal] = useState<string>('');
   const [dropdownCoords, setDropdownCoords] = useState<{
     top: number;
     left: number;
@@ -144,7 +147,7 @@ export default function AgencyContractsPage() {
       setDropdownCoords({
         top: alignUp ? rect.top : rect.bottom,
         left: rect.left + rect.width / 2,
-        width: Math.max(rect.width, dropdownType === 'status' || dropdownType === 'embassy' ? 176 : 144),
+        width: Math.max(rect.width, dropdownType === 'status' || dropdownType === 'embassy' || dropdownType === 'office' ? 176 : 144),
         alignUp
       });
       setOpenDropdownId(id);
@@ -399,7 +402,11 @@ export default function AgencyContractsPage() {
     // Optimistic update local state
     const originalCandidates = [...candidates];
     setCandidates(prev => 
-      prev.map(c => c.id === id ? { ...c, ...updates } : c)
+      prev.map(c => c.id === id ? {
+        ...c,
+        ...updates,
+        ...(updates.agency !== undefined && c.latestCVTemplate ? { latestCVTemplate: updates.agency } : {})
+      } : c)
     );
     if (candidateDetails && candidateDetails.id === id) {
       // also update details modal if open
@@ -451,9 +458,12 @@ export default function AgencyContractsPage() {
           sponsorName: updatedData.sponsorName ?? c.sponsorName,
           destination: updatedData.destination ?? c.destination,
           visaOrContractNumber: updatedData.visaOrContractNumber ?? c.visaOrContractNumber,
-          agency: updatedData.agency ?? c.agency
+          labourId: updatedData.labourId !== undefined ? updatedData.labourId : c.labourId,
+          agency: updatedData.agency ?? c.agency,
+          latestCVTemplate: updatedData.latestCVTemplate !== undefined ? updatedData.latestCVTemplate : c.latestCVTemplate
         } : c)
       );
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
     } catch (err: any) {
       console.error('[UPDATE ERROR DETAIL]', err);
       alert(`Failed to update candidate: ${err.message || String(err)}. Reverting changes...`);
@@ -473,6 +483,11 @@ export default function AgencyContractsPage() {
   const handleSaveDestination = async (id: string, name: string) => {
     setEditingDestinationId(null);
     await handleUpdateCandidate(id, { destination: name.trim() || null });
+  };
+
+  const handleSaveLabourId = async (id: string, val: string) => {
+    setEditingLabourId(null);
+    await handleUpdateCandidate(id, { labourId: val.trim() || null });
   };
 
   // Helper to determine if date is within next 7 days
@@ -846,7 +861,7 @@ export default function AgencyContractsPage() {
         </div>
       );
     } else if (type === 'office') {
-      const currentOfficeId = (cand.latestCVTemplate?.replace('tmpl-', '').toLowerCase() || cand.agency?.toLowerCase() || '').trim();
+      const currentOfficeId = resolveCandidateOfficeId(cand) || '';
       menuContent = (
         <div className="py-1">
           {TEMPLATES.map((tmpl) => (
@@ -1096,6 +1111,8 @@ export default function AgencyContractsPage() {
                   const isUpdating = (fieldName: string) => 
                     updatingField?.candidateId === c.id && updatingField.fieldName === fieldName;
                   const canEdit = ['super_admin', 'agency', 'processor', 'coordinator'].includes(userRole);
+                  const canEditLabourId = ['super_admin', 'agency', 'processor', 'coordinator', 'genaral', 'accountant'].includes(userRole);
+                  const canEditOffice = ['super_admin', 'processor', 'coordinator', 'genaral', 'accountant'].includes(userRole);
 
                   const isNotOnline = c.cocStatus === 'NOT ONLINE';
                   const agencyName = getCandidateAgencyName(c);
@@ -1143,7 +1160,62 @@ export default function AgencyContractsPage() {
 
                       {/* LABOUR ID */}
                       <td className="px-2 py-2 font-semibold text-text-primary text-xs font-mono whitespace-nowrap">
-                        {c.labourId || '—'}
+                        {editingLabourId === c.id ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={labourIdInputVal}
+                              onChange={(e) => setLabourIdInputVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveLabourId(c.id, labourIdInputVal);
+                                } else if (e.key === 'Escape') {
+                                  setEditingLabourId(null);
+                                }
+                              }}
+                              autoFocus
+                              placeholder="Enter ID..."
+                              className="px-1.5 py-0.5 text-xs font-mono border border-primary/40 rounded bg-white text-text-primary w-24 font-bold focus:outline-none focus:border-primary"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveLabourId(c.id, labourIdInputVal)}
+                              className="p-0.5 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer"
+                              title="Save Labour ID"
+                            >
+                              <Check size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingLabourId(null)}
+                              className="p-0.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        ) : canEditLabourId ? (
+                          <button
+                            type="button"
+                            disabled={updatingField !== null}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingLabourId(c.id);
+                              setLabourIdInputVal(c.labourId || '');
+                            }}
+                            className="px-1.5 py-0.5 -mx-1.5 rounded hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer font-mono font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                            title="Click to edit Labour ID"
+                          >
+                            {isUpdating('labourId') ? (
+                              <Loader2 size={11} className="animate-spin text-primary" />
+                            ) : (
+                              <span>{c.labourId || '—'}</span>
+                            )}
+                          </button>
+                        ) : (
+                          <span>{c.labourId || '—'}</span>
+                        )}
                       </td>
 
                       {/* DATE (Sky / Others) */}
@@ -1318,7 +1390,7 @@ export default function AgencyContractsPage() {
 
                       {/* office */}
                       <td className="px-2 py-2">
-                        {['super_admin', 'processor', 'coordinator', 'genaral'].includes(userRole) && !c.latestCVTemplate ? (
+                        {canEditOffice ? (
                           <button
                             disabled={updatingField !== null}
                             onClick={(e) => toggleDropdown('office', c.id, e)}

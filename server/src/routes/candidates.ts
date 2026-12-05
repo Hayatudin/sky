@@ -29,6 +29,7 @@ const candidateBodySchema = z.object({
   visaDate: z.string().optional().nullable(),
   agency: z.string().optional().nullable(),
   office: z.string().optional().nullable(),
+  brokerPhone: z.string().optional().nullable(),
   isCalling: z.boolean().optional().nullable(),
   allowVideo: z.boolean().optional().nullable(),
   sponsorName: z.string().optional().nullable(),
@@ -231,6 +232,7 @@ router.get('/', async (req: Request, res: Response) => {
           salary: c.salary || '1000SR',
         },
         brokerId: c.brokerId,
+        brokerPhone: c.brokerPhone || null,
         broker: c.brokerId ? (brokerMap.get(c.brokerId) || null) : null,
         passportImageUrl: encryptPath(c.passportImageUrl),
         facePhotoUrl: encryptPath(c.facePhotoUrl),
@@ -559,6 +561,7 @@ router.post('/', async (req: Request, res: Response) => {
       emergencyContactAddress: body.personalInfo.emergencyContactAddress,
       additionalPhones: body.personalInfo.additionalPhones || [],
       brokerId: finalBrokerId || null,
+      brokerPhone: body.brokerPhone ? String(body.brokerPhone).trim() : (body.personalInfo?.brokerPhone ? String(body.personalInfo.brokerPhone).trim() : null),
 
       passportImageUrl,
       facePhotoUrl,
@@ -813,6 +816,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       deployedDate: c.deployedDate ? formatDate(c.deployedDate) : null,
       registeredAt: safeIsoString(c.registeredAt) || '',
       broker: brokerData || null,
+      brokerPhone: c.brokerPhone || null,
       visaSelected: c.visaSelected,
       visaDate: c.visaDate ? formatDate(c.visaDate) : null,
       salary: c.salary || '1000SR',
@@ -957,6 +961,9 @@ router.put('/:id', async (req: Request, res: Response) => {
     if (candidateIdImageUrl) updateData.candidateIdImageUrl = candidateIdImageUrl;
     if (relativeIdImageUrl) updateData.relativeIdImageUrl = relativeIdImageUrl;
     if (body.personalInfo?.labourId !== undefined) updateData.labourId = body.personalInfo.labourId;
+    if (body.brokerPhone !== undefined) {
+      updateData.brokerPhone = body.brokerPhone ? String(body.brokerPhone).trim() : null;
+    }
     
     if (videoUrl) {
       if (videoUrl.startsWith('http')) {
@@ -1128,7 +1135,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
       'emergencyContactName', 'emergencyContactRelation', 'emergencyContactPhone',
       'emergencyContactAddress', 'passportImageUrl', 'facePhotoUrl', 'fullBodyPhotoUrl',
       'cocDocumentUrl', 'medicalDocumentUrl', 'candidateIdImageUrl', 'relativeIdImageUrl',
-      'labourId', 'status', 'processStatus', 'agency', 'salary', 'price', 'visaOrContractNumber', 'sponsorName', 'destination', 'applicationNumber'
+      'labourId', 'status', 'processStatus', 'agency', 'salary', 'price', 'visaOrContractNumber', 'sponsorName', 'destination', 'applicationNumber', 'brokerPhone'
     ];
 
     stringFields.forEach(f => {

@@ -479,6 +479,7 @@ router.patch('/candidates/:id', async (req: Request, res: Response) => {
       destination,
       applicationNumber,
       deployedDate,
+      labourId,
       agency
     } = req.body;
 
@@ -522,12 +523,26 @@ router.patch('/candidates/:id', async (req: Request, res: Response) => {
     if (destination !== undefined) updateData.destination = destination;
     if (applicationNumber !== undefined) updateData.applicationNumber = applicationNumber;
     if (deployedDate !== undefined) updateData.deployedDate = deployedDate;
+    if (labourId !== undefined) {
+      updateData.labourId = labourId ? String(labourId).trim() : null;
+    }
+
+    let updatedLatestCvTemplate: string | undefined = undefined;
     if (agency !== undefined && role !== 'agency') {
       const cleanedAgency = typeof agency === 'string'
         ? agency.trim().replace(/^tmpl-/i, '').toLowerCase()
         : '';
       if (cleanedAgency && cleanedAgency !== 'daera' && cleanedAgency !== 'daira') {
         updateData.agency = cleanedAgency;
+        const existingCVs = await db.select({ id: generatedCV.id })
+          .from(generatedCV)
+          .where(eq(generatedCV.candidateId, id));
+        if (existingCVs.length > 0) {
+          await db.update(generatedCV)
+            .set({ templateId: cleanedAgency })
+            .where(eq(generatedCV.candidateId, id));
+          updatedLatestCvTemplate = cleanedAgency;
+        }
       }
     }
 
@@ -543,7 +558,7 @@ router.patch('/candidates/:id', async (req: Request, res: Response) => {
       where: eq(candidate.id, id)
     });
 
-    res.json(updated);
+    res.json(updatedLatestCvTemplate !== undefined && updated ? { ...updated, latestCVTemplate: updatedLatestCvTemplate } : updated);
   } catch (err: any) {
     console.error('[AGENCY] Failed to patch candidate', err);
     res.status(500).json({ 

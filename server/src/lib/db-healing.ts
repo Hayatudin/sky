@@ -207,6 +207,7 @@ export async function ensureDatabaseSchema() {
         \`salary\` VARCHAR(191) NULL DEFAULT '1000SR',
         \`agency\` VARCHAR(191) NULL DEFAULT 'Sky',
         \`flightStatus\` VARCHAR(191) NOT NULL DEFAULT 'PENDING',
+        \`brokerPhone\` VARCHAR(191) NULL,
         \`brokerId\` VARCHAR(191) NULL,
         \`registeredById\` VARCHAR(191) NULL,
         PRIMARY KEY (\`id\`),
@@ -507,7 +508,8 @@ export async function ensureDatabaseSchema() {
     { name: 'embassyStatus', type: "VARCHAR(191) NOT NULL DEFAULT 'ready to embassy'" },
     { name: 'sponsorName', type: 'VARCHAR(191) NULL' },
     { name: 'isFlagged', type: 'TINYINT(1) NOT NULL DEFAULT 0' },
-    { name: 'flaggedAt', type: 'DATETIME(3) NULL' }
+    { name: 'flaggedAt', type: 'DATETIME(3) NULL' },
+    { name: 'brokerPhone', type: 'VARCHAR(191) NULL' }
   ];
 
   for (const col of candidateColumns) {

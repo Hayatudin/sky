@@ -65,6 +65,7 @@ export const candidate = mysqlTable('Candidate', {
   height: varchar('height', { length: 191 }),
   weight: varchar('weight', { length: 191 }),
   phone: varchar('phone', { length: 191 }),
+  brokerPhone: varchar('brokerPhone', { length: 191 }),
   additionalPhones: json('additionalPhones'),
   email: varchar('email', { length: 191 }),
   address: varchar('address', { length: 191 }),

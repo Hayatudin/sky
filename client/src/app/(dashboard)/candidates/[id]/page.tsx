@@ -473,17 +473,30 @@ export default function CandidateDetailPage() {
             <h2 className="text-lg font-bold text-text-primary mb-6 flex items-center gap-2">
               <User size={20} className="text-primary" /> Broker Details
             </h2>
-            {c.broker ? (
+            {c.broker || c.brokerPhone ? (
               <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-3 p-4 bg-primary/5 rounded-[1.25rem] border border-primary/10">
-                  <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-                    <User size={18} />
+                {c.broker && (
+                  <div className="flex items-center gap-3 p-4 bg-primary/5 rounded-[1.25rem] border border-primary/10">
+                    <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
+                      <User size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-primary/70 uppercase tracking-[0.1em] font-bold">Broker Name</p>
+                      <span className="text-[15px] font-bold text-primary">{c.broker.name}</span>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-[10px] text-primary/70 uppercase tracking-[0.1em] font-bold">Broker Name</p>
-                    <span className="text-[15px] font-bold text-primary">{c.broker.name}</span>
+                )}
+                {(c.brokerPhone || c.broker?.phone) && (
+                  <div className="flex items-center gap-3 p-4 bg-primary/5 rounded-[1.25rem] border border-primary/10">
+                    <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
+                      <Phone size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-primary/70 uppercase tracking-[0.1em] font-bold">Broker Phone</p>
+                      <span className="text-[15px] font-bold text-primary">{c.brokerPhone || c.broker?.phone}</span>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-3 p-4 bg-gray-50/80 rounded-[1.25rem] border border-gray-100">

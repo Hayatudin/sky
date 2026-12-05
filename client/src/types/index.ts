@@ -89,6 +89,7 @@ export interface Candidate {
   status: 'pending' | 'approved' | 'rejected' | 'visa selected';
   cvDeadline?: string;
   brokerId?: string;
+  brokerPhone?: string | null;
   broker?: Broker;
    latestCVTemplate?: string | null;
    agency?: string | null;
