@@ -8,7 +8,6 @@ import {
   getExperienceSummary,
   isExperienced,
 } from '../cvHelpers';
-import PassportPage from '../shared/PassportPage';
 
 interface CVTemplateProps {
   candidate: Candidate;
@@ -40,7 +39,7 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
       style={{ fontFamily: "'Roboto', 'Arial', sans-serif" }}
     >
       {/* ═══════════════ PAGE 1 — CV ═══════════════ */}
-      <div className="min-h-[297mm] box-border relative page-break-after-always">
+      <div className="min-h-[297mm] box-border relative">
         {/* ─── Background image with low opacity ─── */}
         <div
           className="absolute inset-0 z-0 pointer-events-none"
@@ -310,13 +309,6 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
           </div>
         </div>
       </div>
-
-      {/* ═══════════════ PAGE 2 — Passport ═══════════════ */}
-      <PassportPage
-        candidate={candidate}
-        backgroundImage="/rewasi.jpg"
-        bgOpacity={0.7}
-      />
     </div>
   );
 }
