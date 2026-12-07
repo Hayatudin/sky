@@ -11,7 +11,7 @@ interface PassportPageProps {
 export default function PassportPage({ candidate, backgroundImage, bgOpacity }: PassportPageProps) {
   return (
     <div
-      className="w-[794px] h-[1123px] relative break-before-page bg-white flex flex-col overflow-hidden"
+      className="w-[794px] h-[1123px] relative isolate break-before-page bg-white flex flex-col overflow-hidden"
       style={{ paddingTop: '30px', paddingRight: '50px', paddingBottom: '50px', paddingLeft: '30px' }}
     >
       {backgroundImage && (

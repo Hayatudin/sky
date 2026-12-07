@@ -1258,7 +1258,7 @@ export default function AvailableCandidatesPage() {
 
       {/* CV Preview Modal */}
       {previewCv && (() => {
-        const PrevTemplate = TEMPLATES.find(t => t.id === previewCv.templateId)?.component || getTemplateComponent();
+        const PrevTemplate = getTemplateComponent(previewCv.templateId);
         return (
           <div 
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-fade-in"

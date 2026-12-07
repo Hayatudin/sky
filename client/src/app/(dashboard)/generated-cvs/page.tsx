@@ -16,6 +16,7 @@ import Button from '@/components/ui/Button';
 import { CV_TEMPLATES, getTemplatesForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId, getTemplateName } from '@/lib/cv-templates';
 import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import CVPreviewModal from '@/components/cv/CVPreviewModal';
 import { useSession } from '@/lib/auth-client';
 
 // ── Action Dropdown — portal with fixed positioning so it escapes overflow:hidden ──
@@ -1692,27 +1693,15 @@ function GeneratedCVsContent() {
         />
       )}
       {/* Preview Modal */}
-      {previewCv && (() => {
-        const PrevTemplate = (agencyTemplates.find(t => t.id === previewCv.templateId) || CV_TEMPLATES.find(t => t.id === previewCv.templateId))?.component || getTemplateComponent();
-        return (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setPreviewCv(null)}>
-            <div className="relative max-h-[95vh] overflow-auto bg-white rounded-xl shadow-2xl flex items-start justify-center" onClick={e => e.stopPropagation()}>
-              <button onClick={() => setPreviewCv(null)} className="absolute top-4 right-4 z-10 w-10 h-10 bg-black/50 text-white rounded-full flex items-center justify-center hover:bg-black transition-colors backdrop-blur-md">
-                <X size={20} />
-              </button>
-              <div className="w-[800px] shrink-0 bg-white shadow-xl relative">
-                {previewCv.candidate && (
-                  <PrevTemplate
-                    candidate={makeSafeCandidate(previewCv.candidate)}
-                    facePhoto={getFileUrl(previewCv.facePhotoUrl || previewCv.candidate?.facePhotoUrl || previewCv.candidate?.passportImageUrl)}
-                    fullBodyPhoto={getFileUrl(previewCv.fullBodyPhotoUrl || previewCv.candidate?.fullBodyPhotoUrl)}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {previewCv && (
+        <CVPreviewModal
+          candidate={previewCv.candidate}
+          templateId={previewCv.templateId}
+          facePhotoUrl={previewCv.facePhotoUrl}
+          fullBodyPhotoUrl={previewCv.fullBodyPhotoUrl}
+          onClose={() => setPreviewCv(null)}
+        />
+      )}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
 

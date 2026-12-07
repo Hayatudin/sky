@@ -19,6 +19,7 @@ import { cn, getFileUrl } from '@/lib/utils';
 
 import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import CVPreviewModal from '@/components/cv/CVPreviewModal';
 import { useSession } from '@/lib/auth-client';
 
 export default function FitCandidatesPage() {
@@ -1195,56 +1196,45 @@ export default function FitCandidatesPage() {
       })()}
 
       {/* Preview CV Modal */}
-      {previewCv && (() => {
-        const PrevTemplate = TEMPLATES.find(t => t.id === previewCv.templateId)?.component || getTemplateComponent();
-        return (
-          <div className="fixed inset-0 z-[60] flex items-start justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto" onClick={() => setPreviewCv(null)}>
-            <div className="relative my-8 bg-white rounded-xl shadow-2xl flex flex-col items-center max-w-full" onClick={e => e.stopPropagation()}>
-              <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-                <div className="flex items-center gap-1 bg-black/50 p-1.5 rounded-xl backdrop-blur-md">
-                  <button
-                    onClick={() => startDownload(previewCv, 'pdf')}
-                    disabled={isDownloading}
-                    className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
-                  >
-                    <FileDown size={14} className="text-red-400" /> PDF
-                  </button>
-                  <span className="text-white/30 font-light">|</span>
-                  <button
-                    onClick={() => startDownload(previewCv, 'jpg')}
-                    disabled={isDownloading}
-                    className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
-                  >
-                    <ImageIcon size={14} className="text-emerald-400" /> JPG
-                  </button>
-                  <span className="text-white/30 font-light">|</span>
-                  <button
-                    onClick={() => startDownload(previewCv, 'doc')}
-                    disabled={isDownloading}
-                    className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
-                  >
-                    <FileText size={14} className="text-blue-400" /> DOCX
-                  </button>
-                </div>
-
-                <button onClick={() => setPreviewCv(null)} className="w-10 h-10 bg-black/50 text-white rounded-full flex items-center justify-center hover:bg-black transition-colors backdrop-blur-md cursor-pointer">
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="w-[800px] max-w-full shrink-0 bg-white shadow-xl relative mt-16 rounded-b-xl overflow-hidden animate-in zoom-in-95 duration-200">
-                {previewCv.candidate && (
-                  <PrevTemplate
-                    candidate={makeSafeCandidate(previewCv.candidate)}
-                    facePhoto={getFileUrl(previewCv.facePhotoUrl || previewCv.candidate?.facePhotoUrl || previewCv.candidate?.passportImageUrl)}
-                    fullBodyPhoto={getFileUrl(previewCv.fullBodyPhotoUrl || previewCv.candidate?.fullBodyPhotoUrl)}
-                  />
-                )}
-              </div>
+      {previewCv && (
+        <CVPreviewModal
+          candidate={previewCv.candidate}
+          templateId={previewCv.templateId}
+          facePhotoUrl={previewCv.facePhotoUrl}
+          fullBodyPhotoUrl={previewCv.fullBodyPhotoUrl}
+          onClose={() => setPreviewCv(null)}
+          headerActions={
+            <div className="flex items-center gap-1 bg-black/60 p-1.5 rounded-xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => startDownload(previewCv, 'pdf')}
+                disabled={isDownloading}
+                className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
+              >
+                <FileDown size={14} className="text-red-400" /> PDF
+              </button>
+              <span className="text-white/30 font-light">|</span>
+              <button
+                type="button"
+                onClick={() => startDownload(previewCv, 'jpg')}
+                disabled={isDownloading}
+                className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
+              >
+                <ImageIcon size={14} className="text-emerald-400" /> JPG
+              </button>
+              <span className="text-white/30 font-light">|</span>
+              <button
+                type="button"
+                onClick={() => startDownload(previewCv, 'doc')}
+                disabled={isDownloading}
+                className="text-xs font-semibold text-white flex items-center gap-1 hover:bg-white/20 px-2.5 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
+              >
+                <FileText size={14} className="text-blue-400" /> DOCX
+              </button>
             </div>
-          </div>
-        );
-      })()}
+          }
+        />
+      )}
 
       {/* Change Template Modal */}
       {changeTarget && (() => {

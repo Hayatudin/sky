@@ -40,7 +40,7 @@ export default function RawasiAzmLayout({ candidate, facePhoto, fullBodyPhoto, b
   ].filter(Boolean).join(' / ');
 
   return (
-    <div className="w-full max-w-[210mm] mx-auto bg-white text-black font-sans shadow-lg print:shadow-none" dir="ltr">
+    <div className="w-full max-w-[210mm] mx-auto bg-white text-black font-sans shadow-lg print:shadow-none relative isolate" dir="ltr">
       <div className="p-[10mm] min-h-[297mm] box-border relative page-break-after-always">
         {/* Agency Header */}
         {branding.headerImage ? (

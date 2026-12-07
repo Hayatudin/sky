@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
 import { CV_TEMPLATES, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import CVPreviewModal from '@/components/cv/CVPreviewModal';
 import { queryClient } from '@/lib/queryClient';
 
 const TEMPLATES = CV_TEMPLATES;
@@ -1070,27 +1071,15 @@ export default function BackupPage() {
       </div>
 
       {/* Preview Modal */}
-      {previewCv && (() => {
-        const PrevTemplate = TEMPLATES.find(t => t.id === previewCv.templateId)?.component || getTemplateComponent();
-        return (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setPreviewCv(null)}>
-            <div className="relative bg-white rounded-2xl overflow-y-auto max-h-[95vh] p-8 max-w-4xl shadow-2xl animate-fade-in" onClick={e => e.stopPropagation()}>
-              <button onClick={() => setPreviewCv(null)} className="absolute top-4 right-4 z-10 w-10 h-10 bg-black/50 text-white rounded-full flex items-center justify-center hover:bg-black transition-colors backdrop-blur-md">
-                ✕
-              </button>
-              <div className="w-[800px]">
-                {previewCv.candidate && (
-                  <PrevTemplate
-                    candidate={makeSafeCandidate(previewCv.candidate)}
-                    facePhoto={getFileUrl(previewCv.facePhotoUrl || previewCv.candidate?.facePhotoUrl || previewCv.candidate?.passportImageUrl)}
-                    fullBodyPhoto={getFileUrl(previewCv.fullBodyPhotoUrl || previewCv.candidate?.fullBodyPhotoUrl)}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {previewCv && (
+        <CVPreviewModal
+          candidate={previewCv.candidate}
+          templateId={previewCv.templateId}
+          facePhotoUrl={previewCv.facePhotoUrl}
+          fullBodyPhotoUrl={previewCv.fullBodyPhotoUrl}
+          onClose={() => setPreviewCv(null)}
+        />
+      )}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
     </>

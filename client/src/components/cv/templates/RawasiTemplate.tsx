@@ -34,7 +34,7 @@ export default function RawasiTemplate({ candidate, facePhoto, fullBodyPhoto }: 
 
   return (
     <div
-      className="w-full max-w-[210mm] mx-auto bg-white text-black shadow-lg print:shadow-none relative overflow-hidden"
+      className="w-full max-w-[210mm] mx-auto bg-white text-black shadow-lg print:shadow-none relative isolate overflow-hidden"
       dir="ltr"
       style={{ fontFamily: "'Roboto', 'Arial', sans-serif" }}
     >
