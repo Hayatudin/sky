@@ -24,6 +24,7 @@ import { useSession } from '@/lib/auth-client';
 
 import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATE_NAMES, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName } from '@/lib/cv-download';
 
 const AGENCY_MAP: Record<string, string> = CV_TEMPLATE_NAMES;
 
@@ -291,20 +292,26 @@ export default function AvailableCandidatesPage() {
     if (!previewCv) return;
     const candidateId = previewCv.candidate.id;
     const safeName = `${previewCv.candidate.passportData?.givenNames || 'candidate'}_${previewCv.candidate.passportData?.surname || 'cv'}`.replace(/\s+/g, '_');
+    const videoPromise = fetchCandidateVideoBlob(previewCv.candidate, true);
     
     setIsDownloading(true);
     try {
       if (format === 'doc') {
-        const response = await api(`/api/candidates/${candidateId}/export/docx`);
+        const response = await api('/api/cv/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            candidateId,
+            templateId: `tmpl-${previewCv.templateId}`,
+            format: 'doc',
+            deadline: previewCv.candidate.cvDeadline || new Date().toISOString().split('T')[0],
+            facePhoto: getFileUrl(previewCv.candidate.facePhotoUrl || previewCv.candidate.passportImageUrl),
+            fullBodyPhoto: getFileUrl(previewCv.candidate.fullBodyPhotoUrl),
+          }),
+        });
         if (!response.ok) throw new Error('DOCX export failed');
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `${safeName}.docx`);
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode?.removeChild(link);
+        await downloadCvAndVideo(previewCv.candidate, blob, safeName, 'docx', { videoPromise });
       } else if (format === 'pdf' || format === 'jpg') {
         const el = cvRenderRef.current;
         if (!el) throw new Error('Target element not rendered');
@@ -328,12 +335,8 @@ export default function AvailableCandidatesPage() {
         el.style.overflow = origO;
 
         if (format === 'jpg') {
-          const link = document.createElement('a');
-          link.href = dataUrl;
-          link.download = `${safeName}.jpg`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          const res = await fetch(dataUrl);
+          await downloadCvAndVideo(previewCv.candidate, await res.blob(), safeName, 'jpg', { videoPromise });
         } else {
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfW = pdf.internal.pageSize.getWidth();
@@ -344,14 +347,7 @@ export default function AvailableCandidatesPage() {
             pdf.addPage();
             pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
-          const blob = pdf.output('blob');
-          const url = window.URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `${safeName}.pdf`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          await downloadCvAndVideo(previewCv.candidate, pdf.output('blob'), safeName, 'pdf', { videoPromise });
         }
       }
     } catch (err) {
@@ -399,7 +395,43 @@ export default function AvailableCandidatesPage() {
     try {
       if (isCancelledRef.current) throw new Error('Cancelled');
 
-      if (format === 'doc') {
+      if (format === 'doc' && selectedIds.length === 1) {
+        const singleId = selectedIds[0];
+        setDownloadTask(prev => prev ? { ...prev, status: 'processing', message: 'Generating CV & fetching video...' } : null);
+        const detailRes = await api(`/api/candidates/${singleId}`);
+        if (!detailRes.ok) throw new Error('Failed to fetch candidate details');
+        const fullCandidate = await detailRes.json();
+        const videoPromise = fetchCandidateVideoBlob(fullCandidate, false);
+        const rawTemplateId = fullCandidate.latestCVTemplate || DEFAULT_CV_TEMPLATE_ID;
+        const cleanTemplateId = rawTemplateId.replace('tmpl-', '').toLowerCase();
+        const safeName = getBulkCvFileName(fullCandidate, TEMPLATES, DEFAULT_CV_TEMPLATE_ID);
+
+        const response = await api('/api/cv/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            candidateId: singleId,
+            templateId: `tmpl-${cleanTemplateId}`,
+            format: 'doc',
+            deadline: fullCandidate.cvDeadline || new Date().toISOString().split('T')[0],
+            facePhoto: getFileUrl(fullCandidate.facePhotoUrl || fullCandidate.passportImageUrl),
+            fullBodyPhoto: getFileUrl(fullCandidate.fullBodyPhotoUrl),
+          }),
+        });
+        if (isCancelledRef.current) throw new Error('Cancelled');
+        if (!response.ok) throw new Error('Failed to generate DOCX');
+
+        await downloadCvAndVideo(fullCandidate, await response.blob(), safeName, 'docx', {
+          videoPromise,
+          isCancelled: () => isCancelledRef.current,
+        });
+        await api('/api/candidates/bulk-cv-downloaded', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ candidateIds: selectedIds, cvDownloaded: true }),
+        });
+        setDownloadTask(prev => prev ? { ...prev, progress: 1, status: 'complete', message: 'Download complete!' } : null);
+      } else if (format === 'doc') {
         // DOCX is fast and functional on the server
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
@@ -468,6 +500,7 @@ export default function AvailableCandidatesPage() {
         const zip = new JSZip();
 
         const CHUNK_SIZE = 5;
+        let singleCvResult: { candidate: any; blob: Blob; safeName: string; ext: 'pdf' | 'jpg'; videoPromise: Promise<{ blob: Blob; ext: string } | null> } | null = null;
         for (let i = 0; i < safeCandidatesData.length; i += CHUNK_SIZE) {
           if (isCancelledRef.current) throw new Error('Cancelled');
           const chunk = safeCandidatesData.slice(i, i + CHUNK_SIZE);
@@ -479,18 +512,8 @@ export default function AvailableCandidatesPage() {
             const element = document.getElementById(`bulk-render-${candidate.id}`);
             if (!element) return;
 
-            const pData = candidate.passportData || {};
-            const pNo = pData.passportNumber || candidate.passportNumber || candidate.id.slice(-6);
-            const givenNames = pData.givenNames || candidate.givenNames || '';
-            const surname = pData.surname || candidate.surname || '';
-            const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-
-            const rawTemplateId = candidate.latestCVTemplate || DEFAULT_CV_TEMPLATE_ID;
-            const templateId = rawTemplateId.replace('tmpl-', '').toLowerCase();
-            const templateObj = TEMPLATES.find(t => t.id === templateId);
-            const templateName = templateObj ? templateObj.name.replace(/\s+/g, '_') : 'Rawasi';
-
-            const safeName = `${namePart}_${templateName}_${pNo}`.replace(/[^a-zA-Z0-9_]/g, '');
+            const safeName = getBulkCvFileName(candidate, TEMPLATES, DEFAULT_CV_TEMPLATE_ID);
+            const videoPromise = fetchCandidateVideoBlob(candidate, false);
 
             if (isCancelledRef.current) return;
             const dataUrl = await htmlToImage.toJpeg(element, {
@@ -502,10 +525,10 @@ export default function AvailableCandidatesPage() {
             });
 
             if (isCancelledRef.current) return;
+            let cvBlob: Blob;
             if (format === 'jpg') {
               const imgRes = await fetch(dataUrl);
-              const blob = await imgRes.blob();
-              zip.file(`${safeName}.jpg`, blob);
+              cvBlob = await imgRes.blob();
             } else {
               const pdf = new jsPDF('p', 'mm', 'a4');
               const pdfW = pdf.internal.pageSize.getWidth();
@@ -516,7 +539,17 @@ export default function AvailableCandidatesPage() {
                 pdf.addPage();
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
-              zip.file(`${safeName}.pdf`, pdf.output('blob'));
+              cvBlob = pdf.output('blob');
+            }
+
+            if (safeCandidatesData.length === 1) {
+              singleCvResult = { candidate, blob: cvBlob, safeName, ext: format, videoPromise };
+            } else {
+              zip.file(`${safeName}.${format}`, cvBlob);
+              const video = await videoPromise;
+              if (video && !isCancelledRef.current) {
+                zip.file(`${safeName}.${video.ext}`, video.blob);
+              }
             }
 
             setDownloadTask(prev => {
@@ -534,18 +567,28 @@ export default function AvailableCandidatesPage() {
 
         if (isCancelledRef.current) throw new Error('Cancelled');
         setRenderingCandidates([]);
-        setDownloadTask(prev => prev ? { ...prev, status: 'generating_zip', message: 'Generating ZIP file...' } : null);
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
-        
-        if (isCancelledRef.current) throw new Error('Cancelled');
-        const url = window.URL.createObjectURL(zipBlob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Available_Candidates_CVs_${format.toUpperCase()}.zip`;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 2000);
-        setDownloadTask(prev => prev ? { ...prev, status: 'complete', message: 'Download complete!' } : null);
+
+        if (safeCandidatesData.length === 1 && singleCvResult) {
+          const singleRes = singleCvResult as { candidate: any; blob: Blob; safeName: string; ext: 'pdf' | 'jpg'; videoPromise: Promise<{ blob: Blob; ext: string } | null> };
+          await downloadCvAndVideo(singleRes.candidate, singleRes.blob, singleRes.safeName, singleRes.ext, {
+            videoPromise: singleRes.videoPromise,
+            isCancelled: () => isCancelledRef.current,
+          });
+          setDownloadTask(prev => prev ? { ...prev, status: 'complete', message: 'Download complete!' } : null);
+        } else {
+          setDownloadTask(prev => prev ? { ...prev, status: 'generating_zip', message: 'Generating ZIP file...' } : null);
+          const zipBlob = await zip.generateAsync({ type: 'blob' });
+          
+          if (isCancelledRef.current) throw new Error('Cancelled');
+          const url = window.URL.createObjectURL(zipBlob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `Available_Candidates_CVs_${format.toUpperCase()}.zip`;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 2000);
+          setDownloadTask(prev => prev ? { ...prev, status: 'complete', message: 'Download complete!' } : null);
+        }
 
         // Update cvDownloaded status on server
         await api('/api/candidates/bulk-cv-downloaded', {

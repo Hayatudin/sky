@@ -4,6 +4,8 @@ import { broker, leader, candidate, quickRegistration, generatedCV } from '../db
 import { eq, inArray, and, gte, lte, or, like, sql } from 'drizzle-orm';
 import { getSession } from '../lib/auth-helper';
 import { getMajorAgencyFromServerUser } from '../lib/agency-helper';
+import { encryptPath } from '../lib/crypto';
+import { getEntryVideoMap } from '../lib/video-helper';
 
 const router = Router();
 
@@ -324,17 +326,26 @@ router.get('/:id/candidates', async (req: Request, res: Response) => {
     // Resolve requester role
     const role = (session?.user as any)?.role;
     const isSuperAdmin = role === 'super_admin';
+    const entryVideoMap = await getEntryVideoMap(candidatesList.map((c: any) => c.passportNumber));
 
     const augmentedBroker = {
       ...brokerRecord,
       phone: brokerRecord.phone ?? null,
       isLocked,
-      candidates: candidatesList.map((c: any) => ({
-        ...c,
-        broker: { id: brokerRecord.id, name: brokerRecord.name, phone: brokerRecord.phone ?? null },
-        price: isSuperAdmin ? (c.price ?? null) : null,
-        generatedCVs: cvsMap.get(c.id) || [],
-      })),
+      candidates: candidatesList.map((c: any) => {
+        const entryVideoUrl = c.passportNumber
+          ? entryVideoMap.get(c.passportNumber.trim().toUpperCase())
+          : null;
+        return {
+          ...c,
+          videoUrl: encryptPath(c.videoUrl) || null,
+          Youtube_URL: c.videoUrl || null,
+          quickVideoUrl: encryptPath(c.quickVideoUrl ?? entryVideoUrl) || null,
+          broker: { id: brokerRecord.id, name: brokerRecord.name, phone: brokerRecord.phone ?? null },
+          price: isSuperAdmin ? (c.price ?? null) : null,
+          generatedCVs: cvsMap.get(c.id) || [],
+        };
+      }),
     };
 
     res.json(augmentedBroker);

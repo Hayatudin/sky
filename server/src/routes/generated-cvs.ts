@@ -5,10 +5,12 @@ import { eq, and, not, desc, inArray, sql } from 'drizzle-orm';
 import { uploadToLocal } from '../lib/upload';
 import { getSession } from '../lib/auth-helper';
 import { getMajorAgencyFromServerUser } from '../lib/agency-helper';
+import { encryptPath } from '../lib/crypto';
+import { getEntryVideoMap } from '../lib/video-helper';
 
 const router = Router();
 
-const formatCandidate = (c: any) => {
+const formatCandidate = (c: any, entryVideoUrl?: string | null) => {
   if (!c) return null;
   const formatDate = (date: Date | null | undefined) => {
     if (!date) return '';
@@ -81,7 +83,9 @@ const formatCandidate = (c: any) => {
     isRequested: c.isRequested || false,
     visaOrContractNumber: c.visaOrContractNumber || null,
     isFlagged: c.isFlagged || false,
-    videoUrl: c.videoUrl || null,
+    videoUrl: encryptPath(c.videoUrl) || null,
+    Youtube_URL: c.videoUrl || null,
+    quickVideoUrl: encryptPath(c.quickVideoUrl ?? entryVideoUrl) || null,
     registeredAt: c.registeredAt instanceof Date ? c.registeredAt.toISOString() : c.registeredAt,
     status: c.status,
     visaSelected: c.visaSelected,
@@ -140,12 +144,16 @@ router.get('/', async (req: Request, res: Response) => {
     })).map(c => [c.id, c]));
 
     const lockMap = await getBrokerLockMap();
+    const entryVideoMap = await getEntryVideoMap(candidates.map((c: any) => c.passportNumber));
 
     const mappedCVs = generatedCVsList
       .filter((cv: any) => candidateMap.has(cv.candidateId))
       .map((cv: any) => {
         const cand = candidateMap.get(cv.candidateId);
-        const formattedCandidateObj = formatCandidate(cand);
+        const entryVideoUrl = cand?.passportNumber
+          ? entryVideoMap.get(cand.passportNumber.trim().toUpperCase())
+          : null;
+        const formattedCandidateObj = formatCandidate(cand, entryVideoUrl);
         if (formattedCandidateObj) {
           formattedCandidateObj.cvDownloaded = cand?.cvDownloaded ?? false;
           if (formattedCandidateObj.broker) {

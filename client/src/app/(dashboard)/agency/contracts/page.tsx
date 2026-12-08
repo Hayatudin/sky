@@ -36,6 +36,7 @@ import { useSession } from '@/lib/auth-client';
 import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATE_NAMES, getTemplateComponent, resolveCandidateOfficeId, resolveCandidateOfficeName } from '@/lib/cv-templates';
 import { queryClient } from '@/lib/queryClient';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import { downloadCvAndVideo, fetchCandidateVideoBlob } from '@/lib/cv-download';
 
 const AGENCY_MAP: Record<string, string> = CV_TEMPLATE_NAMES;
 
@@ -237,26 +238,13 @@ export default function AgencyContractsPage() {
     const el = cvRenderRef.current;
     setIsDownloading(true);
     try {
+      const videoPromise = fetchCandidateVideoBlob(previewCv.candidate, true);
       const htmlToImage = await import('html-to-image');
       const pNo = previewCv.candidate.passportData?.passportNumber || 'CV';
       const givenNames = previewCv.candidate.passportData?.givenNames || '';
       const surname = previewCv.candidate.passportData?.surname || '';
       const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
       const safeName = `${namePart}_${previewCv.templateId.toUpperCase()}_${pNo}`.replace(/[^a-zA-Z0-9_]/g, '');
-
-      const downloadBlob = (blob: Blob, name: string) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => {
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(url);
-        }, 2000);
-      };
 
       if (format === 'doc') {
         const payload = {
@@ -276,7 +264,7 @@ export default function AgencyContractsPage() {
 
         if (!response.ok) throw new Error('Failed to generate DOCX');
         const blob = await response.blob();
-        downloadBlob(blob, `${safeName}.docx`);
+        await downloadCvAndVideo(previewCv.candidate, blob, safeName, 'docx', { videoPromise });
       } else if (format === 'jpg') {
         const origH = el.style.height;
         const origO = el.style.overflow;
@@ -294,7 +282,7 @@ export default function AgencyContractsPage() {
         el.style.overflow = origO;
 
         const res = await fetch(dataUrl);
-        downloadBlob(await res.blob(), `${safeName}.jpg`);
+        await downloadCvAndVideo(previewCv.candidate, await res.blob(), safeName, 'jpg', { videoPromise });
       } else {
         const { jsPDF } = await import('jspdf');
         const origH = el.style.height;
@@ -321,7 +309,7 @@ export default function AgencyContractsPage() {
           pdf.addPage();
           pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
         }
-        downloadBlob(pdf.output('blob'), `${safeName}.pdf`);
+        await downloadCvAndVideo(previewCv.candidate, pdf.output('blob'), safeName, 'pdf', { videoPromise });
       }
     } catch (err) {
       console.error('Download failed:', err);

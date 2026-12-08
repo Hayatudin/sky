@@ -17,6 +17,7 @@ import { CV_TEMPLATES, getTemplatesForAgency, getUserMajorAgency, DEFAULT_CV_TEM
 import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
 import CVPreviewModal from '@/components/cv/CVPreviewModal';
+import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName, getSingleCvFileName } from '@/lib/cv-download';
 import { useSession } from '@/lib/auth-client';
 
 // ── Action Dropdown — portal with fixed positioning so it escapes overflow:hidden ──
@@ -642,10 +643,9 @@ function GeneratedCVsContent() {
       setIsDownloading(true);
       try {
         if (isCancelledRef.current) throw new Error('Cancelled');
+        const videoPromise = fetchCandidateVideoBlob(downloadingCv.candidate, true);
         const htmlToImage = await import('html-to-image');
-        const firstName = (downloadingCv.candidate?.passportData?.givenNames || downloadingCv.candidate?.givenNames || 'CV').replace(/[^a-zA-Z0-9]/g, '');
-        const brokerName = (downloadingCv.candidate?.broker?.name || 'NoBroker').replace(/[^a-zA-Z0-9]/g, '');
-        const fileName = `${firstName}_${brokerName}`;
+        const fileName = getSingleCvFileName(downloadingCv.candidate);
 
         const origH = el.style.height; const origO = el.style.overflow;
         el.style.height = 'auto'; el.style.overflow = 'visible';
@@ -661,14 +661,6 @@ function GeneratedCVsContent() {
         el.style.height = origH; el.style.overflow = origO;
 
         if (cancelled || isCancelledRef.current) throw new Error('Cancelled');
-
-        const downloadBlob = (blob: Blob, name: string) => {
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.style.display = 'none'; a.href = url; a.download = name;
-          document.body.appendChild(a); a.click();
-          setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 2000);
-        };
 
         if (downloadFormat === 'doc') {
           const payload = {
@@ -690,13 +682,19 @@ function GeneratedCVsContent() {
           if (!response.ok) throw new Error('Failed to generate DOCX');
 
           const blob = await response.blob();
-          downloadBlob(blob, `${fileName}.docx`);
-          showToast('Editable DOCX Downloaded!');
+          const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, blob, fileName, 'docx', {
+            videoPromise,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(videoDownloaded ? 'Editable DOCX & Video Downloaded!' : 'Editable DOCX Downloaded!');
         } else if (downloadFormat === 'jpg') {
           const res = await fetch(dataUrl);
           if (isCancelledRef.current) throw new Error('Cancelled');
-          downloadBlob(await res.blob(), `${fileName}.jpg`);
-          showToast('Downloaded as JPG');
+          const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, await res.blob(), fileName, 'jpg', {
+            videoPromise,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(videoDownloaded ? 'Downloaded JPG & Video' : 'Downloaded as JPG');
         } else {
           const { jsPDF } = await import('jspdf');
           if (isCancelledRef.current) throw new Error('Cancelled');
@@ -709,8 +707,11 @@ function GeneratedCVsContent() {
             pdf.addPage(); pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
           if (isCancelledRef.current) throw new Error('Cancelled');
-          downloadBlob(pdf.output('blob'), `${fileName}.pdf`);
-          showToast('Downloaded as PDF');
+          const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, pdf.output('blob'), fileName, 'pdf', {
+            videoPromise,
+            isCancelled: () => cancelled || isCancelledRef.current,
+          });
+          showToast(videoDownloaded ? 'Downloaded PDF & Video' : 'Downloaded as PDF');
         }
 
         const candidateId = downloadingCv.candidate?.id || downloadingCv.candidateId;
@@ -935,6 +936,7 @@ function GeneratedCVsContent() {
     
     if (cvsToDownload.length === 1) {
       setDownloadAllOpen(false);
+      if (selectedCVIds.size > 0) setSelectedCVIds(new Set());
       startDownload(cvsToDownload[0], format);
       return;
     }
@@ -1055,18 +1057,8 @@ function GeneratedCVsContent() {
             const element = document.getElementById(`bulk-render-${candidate.id}`);
             if (!element) return;
 
-            const pData = candidate.passportData || {};
-            const pNo = pData.passportNumber || candidate.passportNumber || candidate.id.slice(-6);
-            const givenNames = pData.givenNames || candidate.givenNames || '';
-            const surname = pData.surname || candidate.surname || '';
-            const namePart = `${givenNames}_${surname}`.trim().replace(/\s+/g, '_');
-
-            const rawTemplateId = candidate.latestCVTemplate || DEFAULT_CV_TEMPLATE_ID;
-            const templateId = normalizeTemplateId(rawTemplateId);
-            const templateObj = agencyTemplates.find(t => t.id === templateId) || CV_TEMPLATES.find(t => t.id === templateId);
-            const templateName = templateObj ? templateObj.name.replace(/\s+/g, '_') : 'Rawasi';
-
-            const safeName = `${namePart}_${templateName}_${pNo}`.replace(/[^a-zA-Z0-9_]/g, '');
+            const safeName = getBulkCvFileName(candidate, agencyTemplates, DEFAULT_CV_TEMPLATE_ID);
+            const videoPromise = fetchCandidateVideoBlob(candidate, false);
 
             if (isCancelledRef.current) return;
             const dataUrl = await htmlToImage.toJpeg(element, {
@@ -1093,6 +1085,11 @@ function GeneratedCVsContent() {
                 pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
               }
               zip.file(`${safeName}.pdf`, pdf.output('blob'));
+            }
+
+            const video = await videoPromise;
+            if (video && !isCancelledRef.current) {
+              zip.file(`${safeName}.${video.ext}`, video.blob);
             }
 
             setDownloadTask(prev => {

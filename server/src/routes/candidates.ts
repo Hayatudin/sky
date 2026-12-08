@@ -6,6 +6,7 @@ import { uploadToLocal } from '../lib/upload';
 import { getSession } from '../lib/auth-helper';
 import { encryptPath, sanitizeIncomingPath } from '../lib/crypto';
 import { getMajorAgencyFromServerUser } from '../lib/agency-helper';
+import { getEntryVideoMap } from '../lib/video-helper';
 import { createId } from '@paralleldrive/cuid2';
 import fs from 'fs';
 import path from 'path';
@@ -166,6 +167,7 @@ router.get('/', async (req: Request, res: Response) => {
     const userList = await db.select({ id: user.id, name: user.name }).from(user);
     const userMap = new Map<string, string>();
     userList.forEach(u => userMap.set(u.id, u.name));
+    const entryVideoMap = await getEntryVideoMap(dbCandidates.map((c: any) => c.passportNumber));
 
     const candidates = dbCandidates.map((c: any) => {
       const formatDate = (date: Date | null | undefined) => {
@@ -249,6 +251,10 @@ router.get('/', async (req: Request, res: Response) => {
         cvDownloaded: c.cvDownloaded ?? false,
         videoUrl: encryptPath(c.videoUrl),
         Youtube_URL: c.videoUrl, // Maps to Youtube_URL in schema.ts
+        quickVideoUrl: encryptPath(
+          c.quickVideoUrl ??
+          (c.passportNumber ? entryVideoMap.get(c.passportNumber.trim().toUpperCase()) : null)
+        ) || null,
         deployedDate: c.deployedDate ? c.deployedDate.toISOString() : null,
         registeredAt: c.registeredAt instanceof Date ? c.registeredAt.toISOString() : c.registeredAt,
         status: c.status,

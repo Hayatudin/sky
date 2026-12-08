@@ -5,6 +5,7 @@ import { eq, and, or, sql, inArray, ne, isNull } from 'drizzle-orm';
 import { getSession } from '../lib/auth-helper';
 import { encryptPath } from '../lib/crypto';
 import { getMajorAgencyFromServerUser } from '../lib/agency-helper';
+import { getEntryVideoMap } from '../lib/video-helper';
 
 const router = Router();
 
@@ -211,11 +212,13 @@ router.get('/candidates', async (req: Request, res: Response) => {
     const invMap1 = new Map<string, typeof invoices1>();
     for (const inv of invoices1) { if (!invMap1.has(inv.candidateId)) invMap1.set(inv.candidateId, []); invMap1.get(inv.candidateId)!.push(inv); }
     const brokerMap1 = new Map(brokers1.map((b: any) => [b.id, b]));
+    const entryVideoMap1 = await getEntryVideoMap(dbCandidatesList.map((c: any) => c.passportNumber));
 
     res.json(dbCandidatesList.map((c: any) => {
       const invoicesList = invMap1.get(c.id) || [];
       const candidateCVs = cvsMap1.get(c.id) || [];
       const hasQrCode = invoicesList.some((inv: any) => inv.lmisQrCodeUrl && inv.lmisQrCodeUrl.trim() !== '');
+      const entryVideoUrl = c.passportNumber ? entryVideoMap1.get(c.passportNumber.trim().toUpperCase()) : null;
       return {
         id: c.id,
         givenNames: c.givenNames,
@@ -238,6 +241,8 @@ router.get('/candidates', async (req: Request, res: Response) => {
         city: c.city,
         dateOfBirth: safeIsoString(c.dateOfBirth),
         videoUrl: encryptPath(c.videoUrl) || null,
+        Youtube_URL: c.videoUrl || null,
+        quickVideoUrl: encryptPath(c.quickVideoUrl ?? entryVideoUrl) || null,
         registeredAt: safeIsoString(c.registeredAt),
         allowVideo: c.allowVideo ?? false,
         visaDate: safeIsoString(c.visaDate),
@@ -328,9 +333,11 @@ router.get('/available-candidates', async (req: Request, res: Response) => {
     const cvsMap2 = new Map<string, typeof cvs2>();
     for (const cv of cvs2) { if (!cvsMap2.has(cv.candidateId)) cvsMap2.set(cv.candidateId, []); cvsMap2.get(cv.candidateId)!.push(cv); }
     const brokerMap2 = new Map(brokers2.map((b: any) => [b.id, b]));
+    const entryVideoMap2 = await getEntryVideoMap(dbCandidatesList.map((c: any) => c.passportNumber));
 
     const resultList = dbCandidatesList.map((c: any) => {
       const candidateCVs2 = cvsMap2.get(c.id) || [];
+      const entryVideoUrl2 = c.passportNumber ? entryVideoMap2.get(c.passportNumber.trim().toUpperCase()) : null;
       return {
         id: c.id,
         givenNames: c.givenNames,
@@ -353,6 +360,8 @@ router.get('/available-candidates', async (req: Request, res: Response) => {
         city: c.city,
         dateOfBirth: safeIsoString(c.dateOfBirth),
         videoUrl: encryptPath(c.videoUrl) || null,
+        Youtube_URL: c.videoUrl || null,
+        quickVideoUrl: encryptPath(c.quickVideoUrl ?? entryVideoUrl2) || null,
         registeredAt: safeIsoString(c.registeredAt),
         facePhotoUrl: c.facePhotoUrl,
         fullBodyPhotoUrl: c.fullBodyPhotoUrl,

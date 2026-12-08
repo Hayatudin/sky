@@ -10,6 +10,8 @@ const ImageModule = require('docxtemplater-image-module-free');
 import JSZip from 'jszip';
 import crypto from 'crypto';
 import QRCode from 'qrcode';
+import { encryptPath } from '../lib/crypto';
+import { appendCandidateVideoToZip, getEntryVideoMap } from '../lib/video-helper';
 // playwright is NOT imported at the top — it is loaded lazily only when PDF/image
 // format is requested, so the server starts even without playwright installed.
 
@@ -440,6 +442,7 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
 
         // Filter out locked candidates directly
         const candidates = dbCandidatesWithCVs.filter((c: any) => !c.isLocked);
+        const entryVideoMap = await getEntryVideoMap(candidates.map((c: any) => c.passportNumber));
 
         if (format === 'doc' || format === 'docx') {
           const BATCH_SIZE = 20;
@@ -665,6 +668,10 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                 const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
 
                 zip.file(`${safeName}.docx`, docxBuf);
+                const entryVideoUrl = candItem.passportNumber
+                  ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
+                  : null;
+                await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
               } catch (err: any) {
                 console.error(`[Bulk CV] Error generating DOCX for candidate ${candItem.id}:`, err);
                 errors.push(`Candidate ${candItem.givenNames} ${candItem.surname}: ${err.message}`);
@@ -723,6 +730,10 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                   const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
 
                   zip.file(`${safeName}.${extension}`, outputBuf);
+                  const entryVideoUrl = candItem.passportNumber
+                    ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
+                    : null;
+                  await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
                 } catch (err: any) {
                   console.error(`[Bulk CV] Error rendering page for candidate ${candItem.id}:`, err);
                   errors.push(`Candidate ${candItem.givenNames} ${candItem.surname}: ${err.message}`);
@@ -856,10 +867,15 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
         broker: c.brokerId ? (brokerMapBatch.get(c.brokerId) || null) : null,
         registeredBy: c.registeredById ? (userMapBatch.get(c.registeredById) || null) : null,
       }));
+    const entryVideoMapBatch = await getEntryVideoMap(candidates.map((c: any) => c.passportNumber));
 
     const formatDate = (date: Date | null | undefined) => date?.toISOString().split('T')[0] || '';
 
-    const formatted = candidates.map((c: any) => ({
+    const formatted = candidates.map((c: any) => {
+      const entryVideoUrl = c.passportNumber
+        ? entryVideoMapBatch.get(c.passportNumber.trim().toUpperCase())
+        : null;
+      return {
       id: c.id,
       shelfId: c.shelfId,
       cvDeadline: formatDate(c.cvDeadline),
@@ -927,8 +943,9 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
       isFlagged: c.isFlagged || false,
       isLocked: c.isLocked || false,
       cvDownloaded: c.cvDownloaded || false,
-      videoUrl: c.videoUrl || null,
+      videoUrl: encryptPath(c.videoUrl) || null,
       Youtube_URL: c.videoUrl || null,
+      quickVideoUrl: encryptPath(c.quickVideoUrl ?? entryVideoUrl) || null,
       deployedDate: formatDate(c.deployedDate),
       registeredAt: c.registeredAt.toISOString(),
       status: c.status,
@@ -938,7 +955,8 @@ router.post('/candidates-batch', async (req: Request, res: Response) => {
       generatedCVs: c.generatedCVs?.map((cv: any) => ({ id: cv.id, templateId: cv.templateId })) || [],
       latestCVTemplate: c.generatedCVs?.[0]?.templateId || null,
       registeredBy: c.registeredBy?.name || 'Admin',
-    }));
+      };
+    });
 
     res.json(formatted);
   } catch (error: any) {
