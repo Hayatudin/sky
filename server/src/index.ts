@@ -9,7 +9,10 @@ import helmet from 'helmet';
 // Capture Passenger's injected port/socket BEFORE dotenv might overwrite it with PORT=4000
 const PASSENGER_PORT = process.env.PORT;
 
-dotenv.config();
+const envPath = fs.existsSync(path.resolve(process.cwd(), '.env'))
+  ? path.resolve(process.cwd(), '.env')
+  : path.resolve(__dirname, '../.env');
+dotenv.config({ path: envPath });
 
 // Prevent Node.js process crashes on cPanel from unhandled async errors or socket drops
 process.on('uncaughtException', (err) => {
@@ -77,8 +80,10 @@ import { sql } from 'drizzle-orm';
 // Using toNodeHandler() from better-call causes a res.writeHead-after-setHeader
 // bug in Express 4 that silently returns 500 on all POST requests.
 app.all('/api/auth/*', async (req: Request, res: Response) => {
-  const proto = (req.headers['x-forwarded-proto'] as string) || (req.socket && (req.socket as any).encrypted ? 'https' : 'http');
-  const host = req.headers['x-forwarded-host'] as string || req.headers['host'] || 'localhost:4000';
+  const rawProto = (req.headers['x-forwarded-proto'] as string) || (req.socket && (req.socket as any).encrypted ? 'https' : 'http');
+  const proto = rawProto.split(',')[0].trim();
+  const rawHost = (req.headers['x-forwarded-host'] as string) || req.headers['host'] || 'localhost:4000';
+  const host = rawHost.split(',')[0].trim();
   const base = `${proto}://${host}`;
   const url = `${base}${req.originalUrl}`;
 
@@ -91,12 +96,31 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
 
   let body: string | undefined;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    body = await new Promise<string>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-      req.on('error', reject);
-    });
+    if (req.readableEnded) {
+      body = typeof (req as any).body === 'string'
+        ? (req as any).body
+        : ((req as any).body ? JSON.stringify((req as any).body) : '');
+    } else {
+      body = await new Promise<string>((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        const cleanup = () => {
+          clearTimeout(timer);
+          req.off('data', onData);
+          req.off('end', onEnd);
+          req.off('error', onError);
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('Timed out reading auth request body'));
+        }, 10000);
+        const onData = (chunk: Buffer) => chunks.push(chunk);
+        const onEnd = () => { cleanup(); resolve(Buffer.concat(chunks).toString('utf8')); };
+        const onError = (err: Error) => { cleanup(); reject(err); };
+        req.on('data', onData);
+        req.on('end', onEnd);
+        req.on('error', onError);
+      });
+    }
   }
 
   try {
@@ -219,14 +243,14 @@ app.get('/api/debug-db', authenticateSession, requireSuperAdmin, async (req: Req
   };
 
   const isCPanel = 
-    process.env.HOME?.includes('coolstou') || 
-    process.env.USER === 'coolstou' || 
-    process.env.PWD?.includes('coolstou') ||
-    process.env.BETTER_AUTH_URL?.includes('coolstaffagency.com');
+    process.env.HOME?.includes('skyforoo') || 
+    process.env.USER === 'skyforoo' || 
+    process.env.PWD?.includes('skyforoo') ||
+    process.env.BETTER_AUTH_URL?.includes('skyforeignagency.com');
 
   let dbUrlSelected = process.env.DATABASE_URL || '';
   if (isCPanel) {
-    dbUrlSelected = 'mysql://coolstou_coolstaff:***@127.0.0.1:3306/coolstou_db';
+    dbUrlSelected = 'mysql://skyforoo_un:***@127.0.0.1:3306/skyforoo_db';
   } else {
     dbUrlSelected = dbUrlSelected ? `${dbUrlSelected.split('@')[1] || dbUrlSelected}` : 'none';
   }
@@ -375,6 +399,19 @@ app.get('/api/debug-db', authenticateSession, requireSuperAdmin, async (req: Req
   }
 
   res.json(diagnostics);
+});
+
+// Fast healthcheck endpoint (server + MySQL connectivity)
+app.get('/api/health', async (_req: Request, res: Response) => {
+  try {
+    await Promise.race([
+      db.execute(sql`SELECT 1`),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DB ping timed out after 3000ms')), 3000)),
+    ]);
+    res.json({ status: 'ok', db: 'connected', timestamp: new Date().toISOString() });
+  } catch (err: any) {
+    res.status(503).json({ status: 'degraded', db: 'error', error: err?.message || String(err) });
+  }
 });
 
 // Root route

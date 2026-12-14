@@ -5,7 +5,10 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+const envPath = fs.existsSync(path.resolve(process.cwd(), '.env'))
+  ? path.resolve(process.cwd(), '.env')
+  : path.resolve(__dirname, '../../.env');
+dotenv.config({ path: envPath });
 
 let dbUrl = process.env.DATABASE_URL || '';
 
@@ -58,7 +61,7 @@ if (unixSocket && !isCloud) {
       keepAliveInitialDelay: 0,
       maxIdle: 20,
       idleTimeout: 60000,
-      connectTimeout: 20000,
+      connectTimeout: 8000,
     };
   } catch {
     poolOptions = {
@@ -73,7 +76,7 @@ if (unixSocket && !isCloud) {
       keepAliveInitialDelay: 0,
       maxIdle: 20,
       idleTimeout: 60000,
-      connectTimeout: 20000,
+      connectTimeout: 8000,
     };
   }
 } else {
@@ -93,7 +96,7 @@ if (unixSocket && !isCloud) {
     keepAliveInitialDelay: 0,
     maxIdle: 20,
     idleTimeout: 60000,
-    connectTimeout: 20000,
+    connectTimeout: 8000,
     ...(isCloud && {
       ssl: {
         rejectUnauthorized: false,

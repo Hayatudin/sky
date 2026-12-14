@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import { db } from '../db';
 import { generatedCV } from '../db/schema';
 import { inArray, sql } from 'drizzle-orm';
-import ExcelJS from 'exceljs';
 import { getSession } from '../lib/auth-helper';
 import { getMajorAgencyFromServerUser } from '../lib/agency-helper';
 
@@ -104,6 +103,7 @@ router.post('/export', async (req: Request, res: Response) => {
       } catch (_) { /* GeneratedCV table may not exist */ }
     }
 
+    const ExcelJS = (await import('exceljs')).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Deployments');
 

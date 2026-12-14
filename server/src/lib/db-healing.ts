@@ -1,10 +1,65 @@
 import { db } from '../db';
 import { sql } from 'drizzle-orm';
 
+async function getExistingTables(): Promise<Set<string>> {
+  const [rows] = (await db.execute(sql`SHOW TABLES`)) as any[];
+  const tables = new Set<string>();
+  for (const row of rows || []) {
+    const val = Object.values(row)[0];
+    if (typeof val === 'string') tables.add(val.toLowerCase());
+  }
+  return tables;
+}
+
+async function getTableColumnMap(tableName: string): Promise<Map<string, any>> {
+  const map = new Map<string, any>();
+  try {
+    const [rows] = (await db.execute(sql.raw(`SHOW COLUMNS FROM \`${tableName}\``))) as any[];
+    for (const row of rows || []) {
+      if (row?.Field) map.set(String(row.Field).toLowerCase(), row);
+    }
+  } catch {
+    // Table may not exist yet
+  }
+  return map;
+}
+
+async function getTableIndexes(tableName: string): Promise<Set<string>> {
+  const set = new Set<string>();
+  try {
+    const [rows] = (await db.execute(sql.raw(`SHOW INDEX FROM \`${tableName}\``))) as any[];
+    for (const row of rows || []) {
+      if (row?.Key_name) set.add(String(row.Key_name).toLowerCase());
+    }
+  } catch {
+    // Table may not exist yet
+  }
+  return set;
+}
+
 export async function ensureDatabaseSchema() {
   console.log('🔧 Starting database self-healing schema checks...');
 
+  // Fail fast if DB is unreachable so startup doesn't pile 90 doomed queries into the pool
+  try {
+    await Promise.race([
+      db.execute(sql`SELECT 1`),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DB ping timed out after 3000ms')), 3000)),
+    ]);
+  } catch (pingErr: any) {
+    console.warn('⚠️ Skipping self-healing checks (database unreachable at boot):', pingErr?.message || pingErr);
+    return;
+  }
+
+  let existingTables = new Set<string>();
+  try {
+    existingTables = await getExistingTables();
+  } catch (e: any) {
+    console.warn('⚠️ Failed listing tables:', e?.message || e);
+  }
+
   // 1. Create Core Better Auth Tables
+  if (!existingTables.has('user')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`User\` (
@@ -15,6 +70,7 @@ export async function ensureDatabaseSchema() {
         \`image\` VARCHAR(191) NULL,
         \`role\` VARCHAR(191) NOT NULL DEFAULT 'user',
         \`agency\` VARCHAR(191) NULL,
+        \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky',
         \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`id\`),
@@ -27,17 +83,22 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ User table check warning:', e.message || e);
   }
+  }
 
-  try {
-    await db.execute(sql`ALTER TABLE \`User\` ADD COLUMN \`agency\` VARCHAR(191) NULL`);
-    console.log(`✅ Successfully added column 'agency' to User table.`);
-  } catch (e: any) {
-    const msg = e.message || String(e);
-    if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
-      console.warn(`⚠️ User column fallback update warning for 'agency':`, msg);
+  const userColsInitial = await getTableColumnMap('User');
+  if (!userColsInitial.has('agency')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`User\` ADD COLUMN \`agency\` VARCHAR(191) NULL`);
+      console.log(`✅ Successfully added column 'agency' to User table.`);
+    } catch (e: any) {
+      const msg = e.message || String(e);
+      if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
+        console.warn(`⚠️ User column fallback update warning for 'agency':`, msg);
+      }
     }
   }
 
+  if (!existingTables.has('session')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Session\` (
@@ -60,7 +121,9 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Session table check warning:', e.message || e);
   }
+  }
 
+  if (!existingTables.has('account')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Account\` (
@@ -87,7 +150,9 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Account table check warning:', e.message || e);
   }
+  }
 
+  if (!existingTables.has('verification')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Verification\` (
@@ -105,8 +170,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Verification table check warning:', e.message || e);
   }
+  }
 
   // 1b. Create Leader Table
+  if (!existingTables.has('leader')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Leader\` (
@@ -121,8 +188,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Leader table check warning:', e.message || e);
   }
+  }
 
   // 2. Create Broker Table
+  if (!existingTables.has('broker')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Broker\` (
@@ -140,8 +209,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Broker table check warning:', e.message || e);
   }
+  }
 
   // 3. Create Candidate Table
+  if (!existingTables.has('candidate')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Candidate\` (
@@ -222,8 +293,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Candidate table check warning:', e.message || e);
   }
+  }
 
   // 4. Create QuickRegistration Table
+  if (!existingTables.has('quickregistration')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`QuickRegistration\` (
@@ -270,8 +343,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ QuickRegistration table check warning:', e.message || e);
   }
+  }
 
   // 5. Create GeneratedCV Table
+  if (!existingTables.has('generatedcv')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`GeneratedCV\` (
@@ -292,8 +367,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ GeneratedCV table check warning:', e.message || e);
   }
+  }
 
   // 6. Create Notification Table
+  if (!existingTables.has('notification')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Notification\` (
@@ -312,8 +389,10 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Notification table check warning:', e.message || e);
   }
+  }
 
   // 7. Create/Heal PreRegisteredVideo Table
+  if (!existingTables.has('preregisteredvideo')) {
   try {
     let hasPassportNumber = false;
     let hasFacePhoto = false;
@@ -379,8 +458,22 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ PreRegisteredVideo table self-healing warning:', e.message || e);
   }
+  } else {
+    const preRegCols = await getTableColumnMap('PreRegisteredVideo');
+    if (!preRegCols.has('facephotourl')) {
+      try {
+        await db.execute(sql`ALTER TABLE \`PreRegisteredVideo\` ADD COLUMN \`facePhotoUrl\` TEXT NULL`);
+      } catch (_) {}
+    }
+    if (!preRegCols.has('fullbodyphotourl')) {
+      try {
+        await db.execute(sql`ALTER TABLE \`PreRegisteredVideo\` ADD COLUMN \`fullBodyPhotoUrl\` TEXT NULL`);
+      } catch (_) {}
+    }
+  }
 
   // 8. Create Invoice Table
+  if (!existingTables.has('invoice')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`Invoice\` (
@@ -415,8 +508,18 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ Invoice table check warning:', e.message || e);
   }
+  } else {
+    const invoiceCols = await getTableColumnMap('Invoice');
+    if (!invoiceCols.has('isdownloaded')) {
+      try {
+        await db.execute(sql`ALTER TABLE \`Invoice\` ADD COLUMN \`isDownloaded\` TINYINT(1) NOT NULL DEFAULT 0`);
+        console.log(`✅ Successfully added column 'isDownloaded' to Invoice table.`);
+      } catch (_) {}
+    }
+  }
 
   // 9. Create TemplatePrice Table
+  if (!existingTables.has('templateprice')) {
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS \`TemplatePrice\` (
@@ -430,54 +533,49 @@ export async function ensureDatabaseSchema() {
   } catch (e: any) {
     console.warn('⚠️ TemplatePrice table check warning:', e.message || e);
   }
+  }
 
   // 9b. Create Passport Table (Auto-migrated if older schema detected)
   try {
-    try {
-      const [cols] = await db.execute(sql`SHOW COLUMNS FROM \`Passport\``) as any[];
-      const hasShelfNo = cols.some((c: any) => c.Field === 'shelfNo');
-      if (!hasShelfNo) {
+    const passportCols = existingTables.has('passport') ? await getTableColumnMap('Passport') : new Map<string, any>();
+    if (!existingTables.has('passport') || !passportCols.has('shelfno')) {
+      if (existingTables.has('passport')) {
         console.log('🔄 Old Passport table detected. Recreating to match new schema...');
         await db.execute(sql`DROP TABLE IF EXISTS \`Passport\``);
       }
-    } catch (_) {}
 
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS \`Passport\` (
-        \`id\` VARCHAR(191) NOT NULL,
-        \`shelfNo\` VARCHAR(191) NOT NULL,
-        \`fullName\` VARCHAR(191) NOT NULL,
-        \`passportNumber\` VARCHAR(191) NOT NULL,
-        \`passportImageUrl\` LONGTEXT NULL,
-        \`status\` VARCHAR(191) NOT NULL DEFAULT 'Available',
-        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-        PRIMARY KEY (\`id\`),
-        UNIQUE KEY \`Passport_passportNumber_key\` (\`passportNumber\`),
-        INDEX \`Passport_passportNumber_idx\` (\`passportNumber\`),
-        INDEX \`Passport_status_idx\` (\`status\`)
-      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-    `);
-    console.log(`✅ Verified/Created 'Passport' table.`);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS \`Passport\` (
+          \`id\` VARCHAR(191) NOT NULL,
+          \`shelfNo\` VARCHAR(191) NOT NULL,
+          \`fullName\` VARCHAR(191) NOT NULL,
+          \`passportNumber\` VARCHAR(191) NOT NULL,
+          \`passportImageUrl\` LONGTEXT NULL,
+          \`status\` VARCHAR(191) NOT NULL DEFAULT 'Available',
+          \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`Passport_passportNumber_key\` (\`passportNumber\`),
+          INDEX \`Passport_passportNumber_idx\` (\`passportNumber\`),
+          INDEX \`Passport_status_idx\` (\`status\`)
+        ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+      `);
+      console.log(`✅ Verified/Created 'Passport' table.`);
+    }
   } catch (e: any) {
     console.warn('⚠️ Passport table check warning:', e.message || e);
   }
 
-  // Rename misnamed sponsor name columns if present
-  try {
-    const [candCols] = await db.execute(sql`SHOW COLUMNS FROM \`Candidate\``) as any[];
-    const hasWrongSponsorSpace = candCols.some((c: any) => c.Field === 'sponsor name');
-    const hasWrongSponsorUnderscore = candCols.some((c: any) => c.Field === 'sponsor_name');
-    
-    if (hasWrongSponsorSpace) {
-      console.log('🔄 Misnamed column \'sponsor name\' detected. Renaming to \'sponsorName\'...');
+  // Check columns once per table to avoid firing 60+ blind ALTER TABLE metadata locks on every restart
+  const candidateColsMap = await getTableColumnMap('Candidate');
+  if (candidateColsMap.has('sponsor name')) {
+    try {
       await db.execute(sql`ALTER TABLE \`Candidate\` CHANGE COLUMN \`sponsor name\` \`sponsorName\` VARCHAR(191) NULL`);
-    } else if (hasWrongSponsorUnderscore) {
-      console.log('🔄 Misnamed column \'sponsor_name\' detected. Renaming to \'sponsorName\'...');
+    } catch (_) {}
+  } else if (candidateColsMap.has('sponsor_name')) {
+    try {
       await db.execute(sql`ALTER TABLE \`Candidate\` CHANGE COLUMN \`sponsor_name\` \`sponsorName\` VARCHAR(191) NULL`);
-    }
-  } catch (err: any) {
-    console.warn('⚠️ Sponsor column rename warning:', err.message || err);
+    } catch (_) {}
   }
 
   const candidateColumns = [
@@ -513,6 +611,7 @@ export async function ensureDatabaseSchema() {
   ];
 
   for (const col of candidateColumns) {
+    if (candidateColsMap.has(col.name.toLowerCase())) continue;
     try {
       await db.execute(sql`ALTER TABLE \`Candidate\` ADD COLUMN \`${sql.raw(col.name)}\` ${sql.raw(col.type)}`);
       console.log(`✅ Successfully added column '${col.name}' to Candidate table.`);
@@ -543,7 +642,9 @@ export async function ensureDatabaseSchema() {
     { name: 'allowVideo', type: 'TINYINT(1) NOT NULL DEFAULT 0' }
   ];
 
+  const quickRegColsMap = await getTableColumnMap('QuickRegistration');
   for (const col of quickRegColumns) {
+    if (quickRegColsMap.has(col.name.toLowerCase())) continue;
     try {
       await db.execute(sql`ALTER TABLE \`QuickRegistration\` ADD COLUMN \`${sql.raw(col.name)}\` ${sql.raw(col.type)}`);
       console.log(`✅ Successfully added column '${col.name}' to QuickRegistration table.`);
@@ -556,133 +657,72 @@ export async function ensureDatabaseSchema() {
   }
 
   // 10b. Incremental Broker column additions
-  try {
-    await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`isLocked\` TINYINT(1) NOT NULL DEFAULT 0`);
-    console.log(`✅ Successfully added column 'isLocked' to Broker table.`);
-  } catch (e: any) {
-    const msg = e.message || String(e);
-    if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
-      console.warn(`⚠️ Broker column fallback update warning for 'isLocked':`, msg);
-    }
+  const brokerColsMap = await getTableColumnMap('Broker');
+  const brokerIndexes = await getTableIndexes('Broker');
+  if (!brokerColsMap.has('islocked')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`isLocked\` TINYINT(1) NOT NULL DEFAULT 0`);
+      console.log(`✅ Successfully added column 'isLocked' to Broker table.`);
+    } catch (_) {}
+  }
+  if (!brokerColsMap.has('phone')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`phone\` VARCHAR(191) NULL`);
+      console.log(`✅ Successfully added column 'phone' to Broker table.`);
+    } catch (_) {}
+  }
+  if (!brokerColsMap.has('leaderid')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`leaderId\` VARCHAR(191) NULL`);
+      console.log(`✅ Successfully added column 'leaderId' to Broker table.`);
+    } catch (_) {}
+  }
+  if (!brokerIndexes.has('broker_leaderid_idx')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Broker\` ADD INDEX \`Broker_leaderId_idx\` (\`leaderId\`)`);
+    } catch (_) {}
   }
 
-  // Broker phone number (shown on broker list + broker detail header)
-  try {
-    await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`phone\` VARCHAR(191) NULL`);
-    console.log(`✅ Successfully added column 'phone' to Broker table.`);
-  } catch (e: any) {
-    const msg = e.message || String(e);
-    if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
-      console.warn(`⚠️ Broker column fallback update warning for 'phone':`, msg);
-    }
-  }
-
-  try {
-    await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`leaderId\` VARCHAR(191) NULL`);
-    console.log(`✅ Successfully added column 'leaderId' to Broker table.`);
-  } catch (e: any) {
-    const msg = e.message || String(e);
-    if (!msg.includes('Duplicate column') && !msg.includes('already exists')) {
-      console.warn(`⚠️ Broker column fallback update warning for 'leaderId':`, msg);
-    }
-  }
-
-  try {
-    await db.execute(sql`ALTER TABLE \`Broker\` ADD INDEX \`Broker_leaderId_idx\` (\`leaderId\`)`);
-    console.log(`✅ Successfully added index 'Broker_leaderId_idx' to Broker table.`);
-  } catch (e: any) {
-    // Index may exist
-  }
-
-  try {
-    await db.execute(sql`
-      ALTER TABLE \`Broker\` 
-      ADD CONSTRAINT \`Broker_leaderId_fkey\` 
-      FOREIGN KEY (\`leaderId\`) REFERENCES \`Leader\`(\`id\`) 
-      ON DELETE SET NULL ON UPDATE CASCADE
-    `);
-    console.log(`✅ Successfully added foreign key constraint for leaderId in Broker table.`);
-  } catch (e: any) {
-    // FK may exist
-  }
-
-  // 10c. Alter QuickRegistration passportType default to original
-  try {
-    await db.execute(sql`ALTER TABLE \`QuickRegistration\` ALTER COLUMN \`passportType\` SET DEFAULT 'original'`);
-    console.log(`✅ Successfully updated default of 'passportType' to 'original' in QuickRegistration table.`);
-  } catch (e: any) {
-    console.warn(`⚠️ QuickRegistration default update warning for 'passportType':`, e.message || e);
+  // 10c. Alter QuickRegistration passportType default to original (only if different)
+  if (quickRegColsMap.get('passporttype')?.Default !== 'original') {
+    try {
+      await db.execute(sql`ALTER TABLE \`QuickRegistration\` ALTER COLUMN \`passportType\` SET DEFAULT 'original'`);
+    } catch (_) {}
   }
 
   // 10d. Rename Candidate.videoUrl → Youtube_URL (if old column still exists)
-  try {
-    const [candidateCols] = await db.execute(sql`SHOW COLUMNS FROM \`Candidate\``) as any[];
-    const hasOldVideoUrl = candidateCols.some((c: any) => c.Field === 'videoUrl');
-    const hasYoutubeUrl = candidateCols.some((c: any) => c.Field === 'Youtube_URL');
-
-    if (hasOldVideoUrl && !hasYoutubeUrl) {
-      try {
-        await db.execute(sql`ALTER TABLE \`Candidate\` CHANGE COLUMN \`videoUrl\` \`Youtube_URL\` VARCHAR(191) NULL`);
-        console.log(`✅ Successfully renamed Candidate column 'videoUrl' to 'Youtube_URL'.`);
-      } catch (renameErr: any) {
-        console.warn(`⚠️ Candidate videoUrl rename warning:`, renameErr.message || renameErr);
-      }
-    } else if (!hasOldVideoUrl && !hasYoutubeUrl) {
-      try {
-        await db.execute(sql`ALTER TABLE \`Candidate\` ADD COLUMN \`Youtube_URL\` VARCHAR(191) NULL`);
-        console.log(`✅ Successfully added column 'Youtube_URL' to Candidate table.`);
-      } catch (_) {}
+  if (candidateColsMap.has('videourl') && !candidateColsMap.has('youtube_url')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Candidate\` CHANGE COLUMN \`videoUrl\` \`Youtube_URL\` VARCHAR(191) NULL`);
+      console.log(`✅ Successfully renamed Candidate column 'videoUrl' to 'Youtube_URL'.`);
+    } catch (renameErr: any) {
+      console.warn(`⚠️ Candidate videoUrl rename warning:`, renameErr.message || renameErr);
     }
-  } catch (colCheckErr: any) {
-    console.warn(`⚠️ Candidate Youtube_URL column check warning:`, colCheckErr.message || colCheckErr);
+  } else if (!candidateColsMap.has('videourl') && !candidateColsMap.has('youtube_url')) {
+    try {
+      await db.execute(sql`ALTER TABLE \`Candidate\` ADD COLUMN \`Youtube_URL\` VARCHAR(191) NULL`);
+      console.log(`✅ Successfully added column 'Youtube_URL' to Candidate table.`);
+    } catch (_) {}
   }
 
-  // 11. Run auto-migration for previously registered candidates' videos
+  // 11. Batch-migrate missing Candidate videos from QuickRegistration (avoids N+1 queries on boot)
   try {
-    console.log('🔄 Running auto-migration for existing candidates with missing videos...');
-    const candidates = (await db.execute(sql`
-      SELECT id, passportNumber, quickVideoUrl, Youtube_URL FROM \`Candidate\` WHERE quickVideoUrl IS NULL OR quickVideoUrl = '' OR Youtube_URL IS NULL OR Youtube_URL = ''
-    `))[0] as unknown as any[];
-
-    console.log(`🔍 Found ${candidates.length} candidates with missing video fields to check.`);
-
-    let migrationCount = 0;
-    for (const cand of candidates) {
-      if (!cand.passportNumber) continue;
-      
-      // Find matching QuickRegistration record
-      const quickReg = await db.query.quickRegistration.findFirst({
-        where: (qr, { eq, and, isNotNull, not }) => and(
-          eq(qr.passportNumber, cand.passportNumber),
-          isNotNull(qr.videoUrl),
-          not(eq(qr.videoUrl, ''))
-        ),
-        columns: {
-          videoUrl: true
-        }
-      });
-
-      if (quickReg && quickReg.videoUrl) {
-        const isLocalVideo = quickReg.videoUrl.startsWith('/uploads');
-        
-        if (isLocalVideo) {
-          await db.execute(sql`
-            UPDATE \`Candidate\` SET \`quickVideoUrl\` = ${quickReg.videoUrl} WHERE \`id\` = ${cand.id}
-          `);
-        } else {
-          await db.execute(sql`
-            UPDATE \`Candidate\` SET \`Youtube_URL\` = ${quickReg.videoUrl} WHERE \`id\` = ${cand.id}
-          `);
-        }
-        migrationCount++;
-      }
-    }
-    
-    if (migrationCount > 0) {
-      console.log(`✅ Successfully auto-migrated video paths for ${migrationCount} existing candidates!`);
-    } else {
-      console.log('ℹ️ No existing candidate videos needed migration.');
-    }
+    await db.execute(sql`
+      UPDATE \`Candidate\` c
+      INNER JOIN \`QuickRegistration\` q ON UPPER(TRIM(c.passportNumber)) = UPPER(TRIM(q.passportNumber))
+      SET c.\`quickVideoUrl\` = q.\`videoUrl\`
+      WHERE (c.\`quickVideoUrl\` IS NULL OR c.\`quickVideoUrl\` = '')
+        AND q.\`videoUrl\` LIKE '/uploads%'
+    `);
+    await db.execute(sql`
+      UPDATE \`Candidate\` c
+      INNER JOIN \`QuickRegistration\` q ON UPPER(TRIM(c.passportNumber)) = UPPER(TRIM(q.passportNumber))
+      SET c.\`Youtube_URL\` = q.\`videoUrl\`
+      WHERE (c.\`Youtube_URL\` IS NULL OR c.\`Youtube_URL\` = '')
+        AND q.\`videoUrl\` IS NOT NULL
+        AND q.\`videoUrl\` != ''
+        AND q.\`videoUrl\` NOT LIKE '/uploads%'
+    `);
   } catch (migErr: any) {
     console.warn('⚠️ Auto-migration of existing candidate videos failed:', migErr.message || migErr);
   }
@@ -737,63 +777,40 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ Auto-heal of QuickRegistration "verified" status failed:', healErr.message || healErr);
   }
 
-  // 14. Support separating data between SKY and FENERO agencies
+  // 14. Support separating data between SKY and FENERO agencies (check columns first to avoid metadata locks)
   try {
-    console.log('🔄 Running FENERO/SKY database segregation migrations...');
+    const passportColsMap = await getTableColumnMap('Passport');
+    const notifColsMap = await getTableColumnMap('Notification');
 
-    // Alter User table to add major_agency if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`User\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to User table.`);
-    } catch (_) {}
+    if (!userColsInitial.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`User\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
+    if (!candidateColsMap.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`Candidate\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
+    if (!quickRegColsMap.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`QuickRegistration\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
+    if (!brokerColsMap.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
+    if (!brokerColsMap.has('isvip')) {
+      try { await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`isVip\` TINYINT(1) NOT NULL DEFAULT 0`); } catch (_) {}
+    }
+    if (!passportColsMap.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`Passport\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
+    if (!notifColsMap.has('major_agency')) {
+      try { await db.execute(sql`ALTER TABLE \`Notification\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`); } catch (_) {}
+    }
 
-    // Alter Candidate table to add major_agency if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`Candidate\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to Candidate table.`);
-    } catch (_) {}
+    if (brokerIndexes.has('broker_name_key')) {
+      try { await db.execute(sql`ALTER TABLE \`Broker\` DROP INDEX \`Broker_name_key\``); } catch (_) {}
+    }
+    if (!brokerIndexes.has('broker_name_major_agency_key')) {
+      try { await db.execute(sql`ALTER TABLE \`Broker\` ADD UNIQUE KEY \`Broker_name_major_agency_key\` (\`name\`, \`major_agency\`)`); } catch (_) {}
+    }
 
-    // Alter QuickRegistration table to add major_agency if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`QuickRegistration\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to QuickRegistration table.`);
-    } catch (_) {}
-
-    // Alter Broker table to add major_agency and isVip columns if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to Broker table.`);
-    } catch (_) {}
-
-    try {
-      await db.execute(sql`ALTER TABLE \`Broker\` ADD COLUMN \`isVip\` TINYINT(1) NOT NULL DEFAULT 0`);
-      console.log(`✅ Successfully added column 'isVip' to Broker table.`);
-    } catch (_) {}
-
-    // Alter Passport table to add major_agency column if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`Passport\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to Passport table.`);
-    } catch (_) {}
-
-    // Alter Notification table to add major_agency column if missing
-    try {
-      await db.execute(sql`ALTER TABLE \`Notification\` ADD COLUMN \`major_agency\` VARCHAR(191) NULL DEFAULT 'Sky'`);
-      console.log(`✅ Successfully added column 'major_agency' to Notification table.`);
-    } catch (_) {}
-
-    // Update index on Broker table: Drop Broker_name_key, and add Broker_name_major_agency_key
-    try {
-      await db.execute(sql`ALTER TABLE \`Broker\` DROP INDEX \`Broker_name_key\``);
-      console.log(`✅ Dropped old unique index 'Broker_name_key' on Broker.`);
-    } catch (_) {}
-
-    try {
-      await db.execute(sql`ALTER TABLE \`Broker\` ADD UNIQUE KEY \`Broker_name_major_agency_key\` (\`name\`, \`major_agency\`)`);
-      console.log(`✅ Added new unique index 'Broker_name_major_agency_key' on Broker.`);
-    } catch (_) {}
-
-    // Update existing null major_agency columns to default 'Sky'
     await db.execute(sql`UPDATE \`User\` SET \`major_agency\` = 'Sky' WHERE \`major_agency\` IS NULL OR \`major_agency\` = ''`);
     await db.execute(sql`UPDATE \`Candidate\` SET \`major_agency\` = 'Sky' WHERE \`major_agency\` IS NULL OR \`major_agency\` = ''`);
     await db.execute(sql`UPDATE \`QuickRegistration\` SET \`major_agency\` = 'Sky' WHERE \`major_agency\` IS NULL OR \`major_agency\` = ''`);
@@ -808,8 +825,12 @@ export async function ensureDatabaseSchema() {
 
   // 14b. Clean up obsolete 'daera' default & rows on Candidate / QuickRegistration
   try {
-    await db.execute(sql`ALTER TABLE \`Candidate\` ALTER COLUMN \`agency\` SET DEFAULT 'Sky'`);
-    await db.execute(sql`ALTER TABLE \`QuickRegistration\` ALTER COLUMN \`agency\` SET DEFAULT 'Sky'`);
+    if (candidateColsMap.get('agency')?.Default !== 'Sky') {
+      await db.execute(sql`ALTER TABLE \`Candidate\` ALTER COLUMN \`agency\` SET DEFAULT 'Sky'`);
+    }
+    if (quickRegColsMap.get('agency')?.Default !== 'Sky') {
+      await db.execute(sql`ALTER TABLE \`QuickRegistration\` ALTER COLUMN \`agency\` SET DEFAULT 'Sky'`);
+    }
     await db.execute(sql`
       UPDATE \`Candidate\` c
       INNER JOIN \`GeneratedCV\` g ON g.\`candidateId\` = c.\`id\`
@@ -831,9 +852,10 @@ export async function ensureDatabaseSchema() {
     console.warn('⚠️ Candidate agency cleanup warning:', agencyCleanErr.message || agencyCleanErr);
   }
 
-  // 15. Performance Indexes for Fast Search & Retrieval
+  // 15. Performance Indexes for Fast Search & Retrieval (only create missing indexes)
   try {
     console.log('⚡ Ensuring database performance indexes exist...');
+    const indexCache = new Map<string, Set<string>>();
     const indexes = [
       { name: 'idx_candidate_major_agency_reg', table: 'Candidate', spec: '(`major_agency`, `registeredAt`)' },
       { name: 'idx_candidate_major_agency_status', table: 'Candidate', spec: '(`major_agency`, `status`)' },
@@ -846,6 +868,10 @@ export async function ensureDatabaseSchema() {
     ];
 
     for (const idx of indexes) {
+      if (!indexCache.has(idx.table)) {
+        indexCache.set(idx.table, await getTableIndexes(idx.table));
+      }
+      if (indexCache.get(idx.table)!.has(idx.name.toLowerCase())) continue;
       try {
         await db.execute(sql`CREATE INDEX ${sql.raw(idx.name)} ON ${sql.raw('`' + idx.table + '`')} ${sql.raw(idx.spec)}`);
         console.log(`✅ Created index '${idx.name}' on ${idx.table}.`);

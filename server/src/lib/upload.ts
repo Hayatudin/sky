@@ -1,15 +1,22 @@
-import { v2 as cloudinary } from 'cloudinary';
 import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { decryptPath } from './crypto';
 
-// Configure Cloudinary
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
+// Lazy-loaded only when STORAGE_MODE !== 'local' so server startup avoids loading Cloudinary SDK
+let cloudinaryConfigured = false;
+async function getCloudinary() {
+  const { v2: cloudinary } = await import('cloudinary');
+  if (!cloudinaryConfigured) {
+    cloudinary.config({
+      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+      api_key: process.env.CLOUDINARY_API_KEY,
+      api_secret: process.env.CLOUDINARY_API_SECRET,
+    });
+    cloudinaryConfigured = true;
+  }
+  return cloudinary;
+}
 
 // Set STORAGE_MODE=local in .env for cPanel (local NVMe storage)
 // Set STORAGE_MODE=cloudinary in .env for Vercel (cloud storage)
@@ -67,6 +74,7 @@ async function uploadToCloudinary(fileString: string, folder: string): Promise<s
       dataUri = `data:image/jpeg;base64,${fileString}`;
     }
 
+    const cloudinary = await getCloudinary();
     const result = await cloudinary.uploader.upload(dataUri, {
       folder: `coolstaff/${folder}`,
       resource_type: 'auto',
@@ -129,6 +137,7 @@ export async function uploadFileFromDisk(filePath: string | null | undefined, fo
     return `/uploads/${folder}/${fileName}`;
   } else {
     try {
+      const cloudinary = await getCloudinary();
       const result = await cloudinary.uploader.upload(filePath, {
         folder: `coolstaff/${folder}`,
         resource_type: 'auto',

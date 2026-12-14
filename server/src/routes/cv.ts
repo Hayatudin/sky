@@ -4,14 +4,27 @@ import { candidate, generatedCV, broker, user } from '../db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import fs from 'fs';
 import path from 'path';
-import PizZip from 'pizzip';
-import Docxtemplater from 'docxtemplater';
-const ImageModule = require('docxtemplater-image-module-free');
-import JSZip from 'jszip';
 import crypto from 'crypto';
-import QRCode from 'qrcode';
 import { encryptPath } from '../lib/crypto';
 import { appendCandidateVideoToZip, getEntryVideoMap } from '../lib/video-helper';
+
+// Lazy-load heavy DOCX/ZIP/QR libraries on demand to keep server startup fast on cPanel
+async function getDocxDeps() {
+  const [PizZipMod, DocxtemplaterMod, QRCodeMod, JSZipMod] = await Promise.all([
+    import('pizzip'),
+    import('docxtemplater'),
+    import('qrcode'),
+    import('jszip'),
+  ]);
+  const ImageModule = require('docxtemplater-image-module-free');
+  return {
+    PizZip: PizZipMod.default,
+    Docxtemplater: DocxtemplaterMod.default,
+    ImageModule,
+    QRCode: QRCodeMod.default,
+    JSZip: JSZipMod.default,
+  };
+}
 // playwright is NOT imported at the top — it is loaded lazily only when PDF/image
 // format is requested, so the server starts even without playwright installed.
 
@@ -206,6 +219,7 @@ router.post('/generate', async (req: Request, res: Response) => {
 
     // DOCX formatting (docxtemplater logic)
     if (format === 'doc' || format === 'docx') {
+      const { PizZip, Docxtemplater, ImageModule, QRCode } = await getDocxDeps();
       const templatePath = path.join(process.cwd(), 'templates', templateRef);
       if (!fs.existsSync(templatePath)) {
         return res.status(404).json({ error: `Template file not found: ${templateRef}` });
@@ -445,6 +459,7 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
     // Start background processing
     (async () => {
       bulkJobs[jobId].status = 'processing';
+      const { PizZip, Docxtemplater, ImageModule, QRCode, JSZip } = await getDocxDeps();
       const zip = new JSZip();
 
       try {
