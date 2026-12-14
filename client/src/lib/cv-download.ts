@@ -159,7 +159,7 @@ export async function fetchCandidateVideoBlob(
 }
 
 /**
- * Downloads a candidate's CV file and their video file side-by-side using the same base filename.
+ * Downloads a candidate's CV file and optionally their video file side-by-side using the same base filename.
  */
 export async function downloadCvAndVideo(
   candidate: any,
@@ -167,12 +167,15 @@ export async function downloadCvAndVideo(
   baseName: string,
   cvExtension: 'pdf' | 'jpg' | 'docx',
   options?: {
+    includeVideo?: boolean;
     videoPromise?: Promise<{ blob: Blob; ext: string } | null>;
     isCancelled?: () => boolean;
   }
 ): Promise<{ videoDownloaded: boolean }> {
-  const videoPromise = options?.videoPromise ?? fetchCandidateVideoBlob(candidate, true);
-  const video = await videoPromise;
+  const shouldIncludeVideo = options?.includeVideo === true;
+  const video = shouldIncludeVideo
+    ? await (options?.videoPromise ?? fetchCandidateVideoBlob(candidate, true))
+    : null;
 
   if (options?.isCancelled?.()) {
     throw new Error('Cancelled');

@@ -17,6 +17,7 @@ import { CV_TEMPLATES, getTemplatesForAgency, getUserMajorAgency, DEFAULT_CV_TEM
 import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
 import CVPreviewModal from '@/components/cv/CVPreviewModal';
+import DownloadOptionModal from '@/components/cv/DownloadOptionModal';
 import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName, getSingleCvFileName } from '@/lib/cv-download';
 import { useSession } from '@/lib/auth-client';
 
@@ -378,9 +379,17 @@ function GeneratedCVsContent() {
   // Download state
   const [downloadingCv, setDownloadingCv] = useState<any | null>(null);
   const [downloadFormat, setDownloadFormat] = useState<'pdf' | 'jpg' | 'doc' | null>(null);
+  const [downloadIncludeVideo, setDownloadIncludeVideo] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [renderingCandidates, setRenderingCandidates] = useState<any[]>([]);
   const cvRenderRef = useRef<HTMLDivElement>(null);
+  const [pendingDownload, setPendingDownload] = useState<{
+    mode: 'single' | 'bulk';
+    format: 'pdf' | 'jpg' | 'doc';
+    cv?: any;
+    candidateCount: number;
+    candidateName?: string;
+  } | null>(null);
 
   // Download task progress control
   const [downloadTask, setDownloadTask] = useState<{
@@ -392,6 +401,7 @@ function GeneratedCVsContent() {
     message: string;
     candidateIds?: string[];
     singleCv?: any;
+    includeVideo?: boolean;
   } | null>(null);
   const isCancelledRef = useRef(false);
 
@@ -643,7 +653,9 @@ function GeneratedCVsContent() {
       setIsDownloading(true);
       try {
         if (isCancelledRef.current) throw new Error('Cancelled');
-        const videoPromise = fetchCandidateVideoBlob(downloadingCv.candidate, true);
+        const videoPromise = downloadIncludeVideo
+          ? fetchCandidateVideoBlob(downloadingCv.candidate, true)
+          : Promise.resolve(null);
         const htmlToImage = await import('html-to-image');
         const fileName = getSingleCvFileName(downloadingCv.candidate);
 
@@ -683,6 +695,7 @@ function GeneratedCVsContent() {
 
           const blob = await response.blob();
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, blob, fileName, 'docx', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
@@ -691,6 +704,7 @@ function GeneratedCVsContent() {
           const res = await fetch(dataUrl);
           if (isCancelledRef.current) throw new Error('Cancelled');
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, await res.blob(), fileName, 'jpg', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
@@ -708,6 +722,7 @@ function GeneratedCVsContent() {
           }
           if (isCancelledRef.current) throw new Error('Cancelled');
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, pdf.output('blob'), fileName, 'pdf', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled || isCancelledRef.current,
           });
@@ -727,15 +742,16 @@ function GeneratedCVsContent() {
           setDownloadTask(prev => prev ? { ...prev, status: 'failed', message: e.message || 'Download failed.' } : null);
         }
       } finally {
-        if (!cancelled) { setIsDownloading(false); setDownloadingCv(null); setDownloadFormat(null); }
+        if (!cancelled) { setIsDownloading(false); setDownloadingCv(null); setDownloadFormat(null); setDownloadIncludeVideo(false); }
       }
     })();
 
     return () => { cancelled = true; };
-  }, [downloadingCv, downloadFormat]);
+  }, [downloadingCv, downloadFormat, downloadIncludeVideo]);
 
-  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
+  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideo = false) => {
     isCancelledRef.current = false;
+    setDownloadIncludeVideo(includeVideo);
     setDownloadTask({
       type: 'single',
       format,
@@ -743,10 +759,16 @@ function GeneratedCVsContent() {
       total: 1,
       status: 'processing',
       message: 'Generating file...',
-      singleCv: cv
+      singleCv: cv,
+      includeVideo,
     });
     setDownloadingCv(cv);
     setDownloadFormat(format);
+  };
+
+  const requestSingleDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
+    const candidateName = `${cv?.candidate?.passportData?.givenNames || cv?.candidate?.givenNames || ''} ${cv?.candidate?.passportData?.surname || cv?.candidate?.surname || ''}`.trim();
+    setPendingDownload({ mode: 'single', format, cv, candidateCount: 1, candidateName });
   };
 
   // Helper to check if a CV matches the search query (by candidate name or passport number)
@@ -924,7 +946,31 @@ function GeneratedCVsContent() {
   const allSelected = activeCVs.length > 0 && activeCVs.every(cv => selectedCVIds.has(cv.id));
 
   // ── Download All as ZIP ────────────────────────────────────────────────────
-  const handleDownloadAll = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const requestBulkDownload = (format: 'pdf' | 'jpg' | 'doc') => {
+    const cvsToDownload = selectedCVIds.size > 0
+      ? activeCVs.filter(c => selectedCVIds.has(c.id))
+      : activeCVs;
+
+    if (cvsToDownload.length === 0) {
+      showToast('No downloadable candidates found', 'error');
+      return;
+    }
+
+    setDownloadAllOpen(false);
+    const first = cvsToDownload[0];
+    const candidateName = cvsToDownload.length === 1
+      ? `${first?.candidate?.passportData?.givenNames || first?.candidate?.givenNames || ''} ${first?.candidate?.passportData?.surname || first?.candidate?.surname || ''}`.trim()
+      : undefined;
+
+    setPendingDownload({
+      mode: 'bulk',
+      format,
+      candidateCount: cvsToDownload.length,
+      candidateName,
+    });
+  };
+
+  const handleDownloadAll = async (format: 'pdf' | 'jpg' | 'doc', includeVideo = false) => {
     let cvsToDownload = selectedCVIds.size > 0 
       ? activeCVs.filter(c => selectedCVIds.has(c.id)) 
       : activeCVs;
@@ -937,7 +983,7 @@ function GeneratedCVsContent() {
     if (cvsToDownload.length === 1) {
       setDownloadAllOpen(false);
       if (selectedCVIds.size > 0) setSelectedCVIds(new Set());
-      startDownload(cvsToDownload[0], format);
+      startDownload(cvsToDownload[0], format, includeVideo);
       return;
     }
 
@@ -955,7 +1001,8 @@ function GeneratedCVsContent() {
       total: candidateIds.length,
       status: 'pending',
       message: 'Initializing bulk export...',
-      candidateIds
+      candidateIds,
+      includeVideo,
     });
 
     const timerWorker = (() => {
@@ -982,7 +1029,7 @@ function GeneratedCVsContent() {
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds, format })
+          body: JSON.stringify({ candidateIds, format, includeVideo })
         });
         
         if (isCancelledRef.current) throw new Error('Cancelled');
@@ -1058,7 +1105,9 @@ function GeneratedCVsContent() {
             if (!element) return;
 
             const safeName = getBulkCvFileName(candidate, agencyTemplates, DEFAULT_CV_TEMPLATE_ID);
-            const videoPromise = fetchCandidateVideoBlob(candidate, false);
+            const videoPromise = includeVideo
+              ? fetchCandidateVideoBlob(candidate, false)
+              : Promise.resolve(null);
 
             if (isCancelledRef.current) return;
             const dataUrl = await htmlToImage.toJpeg(element, {
@@ -1383,19 +1432,19 @@ function GeneratedCVsContent() {
               {downloadAllOpen && (
                 <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-border rounded-xl shadow-2xl overflow-hidden z-50">
                   <button
-                    onClick={() => handleDownloadAll('pdf')}
+                    onClick={() => requestBulkDownload('pdf')}
                     className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors whitespace-nowrap"
                   >
                     <FileDown size={14} className="text-red-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as PDF' : 'All as PDF'}
                   </button>
                   <button
-                    onClick={() => handleDownloadAll('jpg')}
+                    onClick={() => requestBulkDownload('jpg')}
                     className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
                   >
                     <ImageIcon size={14} className="text-emerald-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as JPG' : 'All as JPG'}
                   </button>
                   <button
-                    onClick={() => handleDownloadAll('doc')}
+                    onClick={() => requestBulkDownload('doc')}
                     className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
                   >
                     <FileText size={14} className="text-blue-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as DOCX' : 'All as DOCX'}
@@ -1550,7 +1599,7 @@ function GeneratedCVsContent() {
                     ) : (
                       <div className="flex items-center gap-1">
                         <button
-                          onClick={(e) => { e.stopPropagation(); startDownload(cv, 'pdf'); }}
+                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'pdf'); }}
                           onMouseDown={(e) => e.stopPropagation()}
                           disabled={isDownloading}
                           className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
@@ -1560,7 +1609,7 @@ function GeneratedCVsContent() {
                         </button>
                         <span className="text-border">|</span>
                         <button
-                          onClick={(e) => { e.stopPropagation(); startDownload(cv, 'jpg'); }}
+                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'jpg'); }}
                           onMouseDown={(e) => e.stopPropagation()}
                           disabled={isDownloading}
                           className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
@@ -1570,7 +1619,7 @@ function GeneratedCVsContent() {
                         </button>
                         <span className="text-border">|</span>
                         <button
-                          onClick={(e) => { e.stopPropagation(); startDownload(cv, 'doc'); }}
+                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'doc'); }}
                           onMouseDown={(e) => e.stopPropagation()}
                           disabled={isDownloading}
                           className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
@@ -1754,9 +1803,9 @@ function GeneratedCVsContent() {
               <button
                 onClick={() => {
                   if (downloadTask.type === 'bulk' && downloadTask.candidateIds) {
-                    handleDownloadAll(downloadTask.format);
+                    handleDownloadAll(downloadTask.format, downloadTask.includeVideo ?? false);
                   } else if (downloadTask.type === 'single' && downloadTask.singleCv) {
-                    startDownload(downloadTask.singleCv, downloadTask.format);
+                    startDownload(downloadTask.singleCv, downloadTask.format, downloadTask.includeVideo ?? false);
                   }
                 }}
                 className="flex-1 py-2 bg-primary-50 hover:bg-primary-100 text-primary text-xs font-bold rounded-xl border border-primary-100 transition-colors cursor-pointer"
@@ -1767,6 +1816,24 @@ function GeneratedCVsContent() {
           </div>
         </div>
       )}
+
+      <DownloadOptionModal
+        isOpen={!!pendingDownload}
+        format={pendingDownload?.format || 'pdf'}
+        candidateCount={pendingDownload?.candidateCount || 1}
+        candidateName={pendingDownload?.candidateName}
+        onClose={() => setPendingDownload(null)}
+        onSelect={(includeVideo) => {
+          if (!pendingDownload) return;
+          const req = pendingDownload;
+          setPendingDownload(null);
+          if (req.mode === 'single' && req.cv) {
+            startDownload(req.cv, req.format, includeVideo);
+          } else {
+            handleDownloadAll(req.format, includeVideo);
+          }
+        }}
+      />
     </>
   );
 }

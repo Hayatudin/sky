@@ -15,6 +15,7 @@ import Button from '@/components/ui/Button';
 import { CV_TEMPLATES, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
 import CVPreviewModal from '@/components/cv/CVPreviewModal';
+import DownloadOptionModal from '@/components/cv/DownloadOptionModal';
 import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName, getSingleCvFileName } from '@/lib/cv-download';
 import { queryClient } from '@/lib/queryClient';
 
@@ -308,9 +309,17 @@ export default function BackupPage() {
   // Download state
   const [downloadingCv, setDownloadingCv] = useState<any | null>(null);
   const [downloadFormat, setDownloadFormat] = useState<'pdf' | 'jpg' | 'doc' | null>(null);
+  const [downloadIncludeVideo, setDownloadIncludeVideo] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [renderingCandidates, setRenderingCandidates] = useState<any[]>([]);
   const cvRenderRef = useRef<HTMLDivElement>(null);
+  const [pendingDownload, setPendingDownload] = useState<{
+    mode: 'single' | 'bulk';
+    format: 'pdf' | 'jpg' | 'doc';
+    cv?: any;
+    candidateCount: number;
+    candidateName?: string;
+  } | null>(null);
 
   const toastTimeoutRef = useRef<any>(null);
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success', autoClose = true) => {
@@ -392,7 +401,9 @@ export default function BackupPage() {
     (async () => {
       setIsDownloading(true);
       try {
-        const videoPromise = fetchCandidateVideoBlob(downloadingCv.candidate, true);
+        const videoPromise = downloadIncludeVideo
+          ? fetchCandidateVideoBlob(downloadingCv.candidate, true)
+          : Promise.resolve(null);
         const htmlToImage = await import('html-to-image');
         const fileName = getSingleCvFileName(downloadingCv.candidate);
 
@@ -423,6 +434,7 @@ export default function BackupPage() {
 
           const blob = await response.blob();
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, blob, fileName, 'docx', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled,
           });
@@ -430,6 +442,7 @@ export default function BackupPage() {
         } else if (downloadFormat === 'jpg') {
           const res = await fetch(dataUrl);
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, await res.blob(), fileName, 'jpg', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled,
           });
@@ -445,6 +458,7 @@ export default function BackupPage() {
             pdf.addPage(); pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
           }
           const { videoDownloaded } = await downloadCvAndVideo(downloadingCv.candidate, pdf.output('blob'), fileName, 'pdf', {
+            includeVideo: downloadIncludeVideo,
             videoPromise,
             isCancelled: () => cancelled,
           });
@@ -453,16 +467,22 @@ export default function BackupPage() {
       } catch (e) {
         if (!cancelled) showToast('Download failed', 'error');
       } finally {
-        if (!cancelled) { setIsDownloading(false); setDownloadingCv(null); setDownloadFormat(null); }
+        if (!cancelled) { setIsDownloading(false); setDownloadingCv(null); setDownloadFormat(null); setDownloadIncludeVideo(false); }
       }
     })();
 
     return () => { cancelled = true; };
-  }, [downloadingCv, downloadFormat]);
+  }, [downloadingCv, downloadFormat, downloadIncludeVideo]);
 
-  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
+  const startDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc', includeVideo = false) => {
+    setDownloadIncludeVideo(includeVideo);
     setDownloadingCv(cv);
     setDownloadFormat(format);
+  };
+
+  const requestSingleDownload = (cv: any, format: 'pdf' | 'jpg' | 'doc') => {
+    const candidateName = `${cv?.candidate?.passportData?.givenNames || cv?.candidate?.givenNames || ''} ${cv?.candidate?.passportData?.surname || cv?.candidate?.surname || ''}`.trim();
+    setPendingDownload({ mode: 'single', format, cv, candidateCount: 1, candidateName });
   };
 
   // ── Shared search + status filter helper ──────────────────────────────────
@@ -606,11 +626,26 @@ export default function BackupPage() {
 
   // ── Download All as ZIP ────────────────────────────────────────────────────
   // ── Download All as ZIP ────────────────────────────────────────────────────
-  const handleDownloadAll = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const requestBulkDownload = (format: 'pdf' | 'jpg' | 'doc') => {
+    if (activeCVs.length === 0) return;
+    setDownloadAllOpen(false);
+    const first = activeCVs[0];
+    const candidateName = activeCVs.length === 1
+      ? `${first?.candidate?.passportData?.givenNames || first?.candidate?.givenNames || ''} ${first?.candidate?.passportData?.surname || first?.candidate?.surname || ''}`.trim()
+      : undefined;
+    setPendingDownload({
+      mode: 'bulk',
+      format,
+      candidateCount: activeCVs.length,
+      candidateName,
+    });
+  };
+
+  const handleDownloadAll = async (format: 'pdf' | 'jpg' | 'doc', includeVideo = false) => {
     if (activeCVs.length === 0) return;
     if (activeCVs.length === 1) {
       setDownloadAllOpen(false);
-      startDownload(activeCVs[0], format);
+      startDownload(activeCVs[0], format, includeVideo);
       return;
     }
     setIsDownloadingAll(true);
@@ -642,7 +677,7 @@ export default function BackupPage() {
         const initRes = await api('/api/cv/bulk-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateIds, format })
+          body: JSON.stringify({ candidateIds, format, includeVideo })
         });
         
         if (!initRes.ok) throw new Error('Failed to initialize bulk generation');
@@ -704,7 +739,9 @@ export default function BackupPage() {
             if (!element) return;
 
             const safeName = getBulkCvFileName(candidate, TEMPLATES, DEFAULT_CV_TEMPLATE_ID);
-            const videoPromise = fetchCandidateVideoBlob(candidate, false);
+            const videoPromise = includeVideo
+              ? fetchCandidateVideoBlob(candidate, false)
+              : Promise.resolve(null);
 
             const dataUrl = await htmlToImage.toJpeg(element, {
               quality: 0.90,
@@ -859,19 +896,19 @@ export default function BackupPage() {
                 {downloadAllOpen && (
                   <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-border rounded-xl shadow-2xl overflow-hidden z-50">
                     <button
-                      onClick={() => handleDownloadAll('pdf')}
+                      onClick={() => requestBulkDownload('pdf')}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors whitespace-nowrap"
                     >
                       <FileDown size={14} className="text-red-500 shrink-0" /> All as PDF
                     </button>
                     <button
-                      onClick={() => handleDownloadAll('jpg')}
+                      onClick={() => requestBulkDownload('jpg')}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
                     >
                       <ImageIcon size={14} className="text-emerald-500 shrink-0" /> All as JPG
                     </button>
                     <button
-                      onClick={() => handleDownloadAll('doc')}
+                      onClick={() => requestBulkDownload('doc')}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
                     >
                       <FileText size={14} className="text-blue-500 shrink-0" /> All as DOCX
@@ -1018,7 +1055,7 @@ export default function BackupPage() {
                     {/* Format Picker */}
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => { startDownload(cv, 'pdf'); }}
+                        onClick={() => { requestSingleDownload(cv, 'pdf'); }}
                         disabled={isDownloading}
                         className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
                         title="Download as PDF"
@@ -1027,7 +1064,7 @@ export default function BackupPage() {
                       </button>
                       <span className="text-border">|</span>
                       <button
-                        onClick={() => { startDownload(cv, 'jpg'); }}
+                        onClick={() => { requestSingleDownload(cv, 'jpg'); }}
                         disabled={isDownloading}
                         className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
                         title="Download as JPG"
@@ -1036,7 +1073,7 @@ export default function BackupPage() {
                       </button>
                       <span className="text-border">|</span>
                       <button
-                        onClick={() => { startDownload(cv, 'doc'); }}
+                        onClick={() => { requestSingleDownload(cv, 'doc'); }}
                         disabled={isDownloading}
                         className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
                         title="Download as DOCX"
@@ -1083,6 +1120,24 @@ export default function BackupPage() {
       )}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
+
+      <DownloadOptionModal
+        isOpen={!!pendingDownload}
+        format={pendingDownload?.format || 'pdf'}
+        candidateCount={pendingDownload?.candidateCount || 1}
+        candidateName={pendingDownload?.candidateName}
+        onClose={() => setPendingDownload(null)}
+        onSelect={(includeVideo) => {
+          if (!pendingDownload) return;
+          const req = pendingDownload;
+          setPendingDownload(null);
+          if (req.mode === 'single' && req.cv) {
+            startDownload(req.cv, req.format, includeVideo);
+          } else {
+            handleDownloadAll(req.format, includeVideo);
+          }
+        }}
+      />
     </>
   );
 }

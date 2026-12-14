@@ -36,6 +36,7 @@ import { useSession } from '@/lib/auth-client';
 import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, CV_TEMPLATE_NAMES, getTemplateComponent, resolveCandidateOfficeId, resolveCandidateOfficeName } from '@/lib/cv-templates';
 import { queryClient } from '@/lib/queryClient';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import DownloadOptionModal from '@/components/cv/DownloadOptionModal';
 import { downloadCvAndVideo, fetchCandidateVideoBlob } from '@/lib/cv-download';
 
 const AGENCY_MAP: Record<string, string> = CV_TEMPLATE_NAMES;
@@ -213,6 +214,10 @@ export default function AgencyContractsPage() {
   const [previewCv, setPreviewCv] = useState<{ candidate: Candidate; templateId: string } | null>(null);
   const [loadingCvId, setLoadingCvId] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [pendingDownload, setPendingDownload] = useState<{
+    format: 'pdf' | 'jpg' | 'doc';
+    candidateName?: string;
+  } | null>(null);
   const cvRenderRef = useRef<HTMLDivElement>(null);
 
   const handlePreviewCV = async (id: string, templateId: string) => {
@@ -233,12 +238,20 @@ export default function AgencyContractsPage() {
     }
   };
 
-  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc') => {
+  const requestSingleDownload = (format: 'pdf' | 'jpg' | 'doc') => {
+    if (!previewCv) return;
+    const candidateName = `${previewCv.candidate?.passportData?.givenNames || ''} ${previewCv.candidate?.passportData?.surname || ''}`.trim();
+    setPendingDownload({ format, candidateName });
+  };
+
+  const handleDownloadCV = async (format: 'pdf' | 'jpg' | 'doc', includeVideo = false) => {
     if (!previewCv || !cvRenderRef.current) return;
     const el = cvRenderRef.current;
     setIsDownloading(true);
     try {
-      const videoPromise = fetchCandidateVideoBlob(previewCv.candidate, true);
+      const videoPromise = includeVideo
+        ? fetchCandidateVideoBlob(previewCv.candidate, true)
+        : Promise.resolve(null);
       const htmlToImage = await import('html-to-image');
       const pNo = previewCv.candidate.passportData?.passportNumber || 'CV';
       const givenNames = previewCv.candidate.passportData?.givenNames || '';
@@ -264,7 +277,7 @@ export default function AgencyContractsPage() {
 
         if (!response.ok) throw new Error('Failed to generate DOCX');
         const blob = await response.blob();
-        await downloadCvAndVideo(previewCv.candidate, blob, safeName, 'docx', { videoPromise });
+        await downloadCvAndVideo(previewCv.candidate, blob, safeName, 'docx', { includeVideo, videoPromise });
       } else if (format === 'jpg') {
         const origH = el.style.height;
         const origO = el.style.overflow;
@@ -282,7 +295,7 @@ export default function AgencyContractsPage() {
         el.style.overflow = origO;
 
         const res = await fetch(dataUrl);
-        await downloadCvAndVideo(previewCv.candidate, await res.blob(), safeName, 'jpg', { videoPromise });
+        await downloadCvAndVideo(previewCv.candidate, await res.blob(), safeName, 'jpg', { includeVideo, videoPromise });
       } else {
         const { jsPDF } = await import('jspdf');
         const origH = el.style.height;
@@ -309,7 +322,7 @@ export default function AgencyContractsPage() {
           pdf.addPage();
           pdf.addImage(dataUrl, 'JPEG', 0, -297, pdfW, totalH);
         }
-        await downloadCvAndVideo(previewCv.candidate, pdf.output('blob'), safeName, 'pdf', { videoPromise });
+        await downloadCvAndVideo(previewCv.candidate, pdf.output('blob'), safeName, 'pdf', { includeVideo, videoPromise });
       }
     } catch (err) {
       console.error('Download failed:', err);
@@ -1893,7 +1906,7 @@ export default function AgencyContractsPage() {
                 <div className="flex items-center gap-2">
                   <button
                     disabled={isDownloading}
-                    onClick={() => handleDownloadCV('pdf')}
+                    onClick={() => requestSingleDownload('pdf')}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 rounded-xl text-xs font-black transition-all cursor-pointer disabled:opacity-50"
                   >
                     {isDownloading ? <Loader2 size={12} className="animate-spin" /> : <FileCheck size={12} />}
@@ -1901,7 +1914,7 @@ export default function AgencyContractsPage() {
                   </button>
                   <button
                     disabled={isDownloading}
-                    onClick={() => handleDownloadCV('jpg')}
+                    onClick={() => requestSingleDownload('jpg')}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-100 rounded-xl text-xs font-black transition-all cursor-pointer disabled:opacity-50"
                   >
                     {isDownloading ? <Loader2 size={12} className="animate-spin" /> : <ImageIcon size={12} />}
@@ -1909,7 +1922,7 @@ export default function AgencyContractsPage() {
                   </button>
                   <button
                     disabled={isDownloading}
-                    onClick={() => handleDownloadCV('doc')}
+                    onClick={() => requestSingleDownload('doc')}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-100 rounded-xl text-xs font-black transition-all cursor-pointer disabled:opacity-50"
                   >
                     {isDownloading ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
@@ -1952,6 +1965,20 @@ export default function AgencyContractsPage() {
       })()}
 
       {renderDropdownPortal()}
+
+      <DownloadOptionModal
+        isOpen={!!pendingDownload}
+        format={pendingDownload?.format || 'pdf'}
+        candidateCount={1}
+        candidateName={pendingDownload?.candidateName}
+        onClose={() => setPendingDownload(null)}
+        onSelect={(includeVideo) => {
+          if (!pendingDownload) return;
+          const format = pendingDownload.format;
+          setPendingDownload(null);
+          handleDownloadCV(format, includeVideo);
+        }}
+      />
 
     </div>
   );

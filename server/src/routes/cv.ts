@@ -426,10 +426,11 @@ router.post('/generate', async (req: Request, res: Response) => {
 
 router.post('/bulk-generate', async (req: Request, res: Response) => {
   try {
-    const { candidateIds, format } = req.body;
+    const { candidateIds, format, includeVideo } = req.body;
     if (!Array.isArray(candidateIds) || candidateIds.length === 0 || !format) {
       return res.status(400).json({ error: 'Missing candidateIds or format' });
     }
+    const shouldAttachVideo = includeVideo === true;
 
     const jobId = crypto.randomUUID();
     bulkJobs[jobId] = {
@@ -464,7 +465,9 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
 
         // Filter out locked candidates directly
         const candidates = dbCandidatesWithCVs.filter((c: any) => !c.isLocked);
-        const entryVideoMap = await getEntryVideoMap(candidates.map((c: any) => c.passportNumber));
+        const entryVideoMap = shouldAttachVideo
+          ? await getEntryVideoMap(candidates.map((c: any) => c.passportNumber))
+          : new Map<string, string>();
 
         if (format === 'doc' || format === 'docx') {
           const BATCH_SIZE = 20;
@@ -678,10 +681,12 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                 const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
 
                 zip.file(`${safeName}.docx`, docxBuf);
-                const entryVideoUrl = candItem.passportNumber
-                  ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
-                  : null;
-                await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
+                if (shouldAttachVideo) {
+                  const entryVideoUrl = candItem.passportNumber
+                    ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
+                    : null;
+                  await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
+                }
               } catch (err: any) {
                 console.error(`[Bulk CV] Error generating DOCX for candidate ${candItem.id}:`, err);
                 errors.push(`Candidate ${candItem.givenNames} ${candItem.surname}: ${err.message}`);
@@ -740,10 +745,12 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                   const safeName = `${namePart}_${passportNo}`.replace(/[^a-zA-Z0-9_]/g, '');
 
                   zip.file(`${safeName}.${extension}`, outputBuf);
-                  const entryVideoUrl = candItem.passportNumber
-                    ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
-                    : null;
-                  await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
+                  if (shouldAttachVideo) {
+                    const entryVideoUrl = candItem.passportNumber
+                      ? entryVideoMap.get(candItem.passportNumber.trim().toUpperCase())
+                      : null;
+                    await appendCandidateVideoToZip(zip, candItem, safeName, entryVideoUrl);
+                  }
                 } catch (err: any) {
                   console.error(`[Bulk CV] Error rendering page for candidate ${candItem.id}:`, err);
                   errors.push(`Candidate ${candItem.givenNames} ${candItem.surname}: ${err.message}`);
