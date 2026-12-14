@@ -25,7 +25,7 @@ async function loadImageAsBase64(url: string): Promise<string> {
 }
 
 export async function generateInvoicePdf(
-  candidates: InvoiceCandidate[],
+  candidates: InvoiceCandidate[], 
   templateFullName: string,
   invoiceNumber: string,
   userAgency?: string

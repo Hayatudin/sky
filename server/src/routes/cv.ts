@@ -91,6 +91,40 @@ const fetchImageAsBase64 = async (url: string) => {
   return '';
 };
 
+/** Parses stored candidate skills (array, JSON string, or comma list) into lowercase normalized labels. */
+const parseSkills = (raw: any): string[] => {
+  let val = raw;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return [];
+    try { val = JSON.parse(trimmed); } catch { val = trimmed.split(','); }
+  }
+  if (!Array.isArray(val)) return [];
+  return val
+    .map((s: any) => String(s ?? '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+};
+
+/** Builds a hasSkill checker: explicitly selected skills are always Yes; experience/default rules apply otherwise. */
+const buildHasSkill = (rawSkills: any, isExperienced: boolean) => {
+  const skills = parseSkills(rawSkills);
+  const selected = (kw: string) => {
+    const k = kw.toLowerCase();
+    const aliases: string[] = k.includes('arabic') ? ['arabic cook']
+      : k.includes('wash') ? ['wash', 'laundry']
+      : k.includes('baby') ? ['baby']
+      : [k];
+    return skills.some((s) => aliases.some((a) => s.includes(a)));
+  };
+  return (keyword: string) => {
+    const kw = keyword.toLowerCase();
+    if (selected(kw)) return 'Yes';
+    if (kw.includes('cook') || kw.includes('arabic')) return isExperienced ? 'Yes' : 'No';
+    if (kw.includes('clean') || kw.includes('wash') || kw.includes('baby') || kw.includes('child')) return 'Yes';
+    return 'No';
+  };
+};
+
 const calculateAge = (dob: Date | null | undefined) => {
   if (!dob) return '';
   const diff = Date.now() - dob.getTime();
@@ -268,19 +302,7 @@ router.post('/generate', async (req: Request, res: Response) => {
       const skillsArray = Array.isArray(cand.skills) ? cand.skills.map(String) : [];
       const langsArray = Array.isArray(cand.languages) ? cand.languages.map(String) : [];
       const isExperienced = Array.isArray(cand.workExperience) && (cand.workExperience as any[]).some((e: any) => e.experienceStatus === 'Have experience');
-      const hasSkill = (keyword: string) => {
-        const kw = keyword.toLowerCase();
-        if (kw.includes('cook') || kw.includes('arabic')) {
-          return isExperienced ? 'Yes' : 'No';
-        }
-        if (kw.includes('iron')) {
-          return isExperienced ? (skillsArray.some((s: string) => s.toLowerCase().includes(kw)) ? 'Yes' : 'No') : 'No';
-        }
-        if (kw.includes('clean') || kw.includes('wash') || kw.includes('baby') || kw.includes('child')) {
-          return 'Yes';
-        }
-        return skillsArray.some((s: string) => s.toLowerCase().includes(kw)) ? 'Yes' : 'No';
-      };
+      const hasSkill = buildHasSkill(cand.skills, isExperienced);
       const hasLang = (keyword: string) => isExperienced ? 'Yes' : 'No';
 
       const [facePhotoData, fullBodyPhotoData, passportPhotoData] = await Promise.all([
@@ -507,19 +529,7 @@ router.post('/bulk-generate', async (req: Request, res: Response) => {
                 const skillsArray = Array.isArray(candItem.skills) ? candItem.skills.map(String) : [];
                 const langsArray = Array.isArray(candItem.languages) ? candItem.languages.map(String) : [];
                 const isExperienced = Array.isArray(candItem.workExperience) && (candItem.workExperience as any[]).some((e: any) => e.experienceStatus === 'Have experience');
-                const hasSkill = (keyword: string) => {
-                  const kw = keyword.toLowerCase();
-                  if (kw.includes('cook') || kw.includes('arabic')) {
-                    return isExperienced ? 'Yes' : 'No';
-                  }
-                  if (kw.includes('iron')) {
-                    return isExperienced ? (skillsArray.some((s: string) => s.toLowerCase().includes(kw)) ? 'Yes' : 'No') : 'No';
-                  }
-                  if (kw.includes('clean') || kw.includes('wash') || kw.includes('baby') || kw.includes('child')) {
-                    return 'Yes';
-                  }
-                  return skillsArray.some((s: string) => s.toLowerCase().includes(kw)) ? 'Yes' : 'No';
-                };
+                const hasSkill = buildHasSkill(candItem.skills, isExperienced);
                 const hasLang = (keyword: string) => isExperienced ? 'Yes' : 'No';
 
                 const formatValue = (val: any) => (val && val !== 'undefined' && val !== 'null' && String(val).trim() !== '' ? val : '-');

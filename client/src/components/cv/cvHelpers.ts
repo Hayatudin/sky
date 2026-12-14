@@ -123,25 +123,106 @@ export function hasLang(candidate: Candidate, lang: string) {
   return experienced ? 'YES' : 'NO';
 }
 
+/** Normalizes a skill label for comparison: uppercase, punctuation/underscores → spaces, collapsed whitespace. */
+function normalizeSkillLabel(val: unknown): string {
+  return String(val ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\u0600-\u06FF]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Keyword aliases so stored skill labels (e.g. "IRONING", "Washing Kitchen Dishes", "Computer Skills") match CV rows. */
+const SKILL_KEYWORDS: Record<string, string[]> = {
+  'IRONING': ['IRON', 'الكوي'],
+  'COOKING': ['COOK', 'الطبخ'],
+  'ARABIC COOKING': ['ARABIC COOK', 'الطبخ العربي'],
+  'BABY SITTING': ['BABY', 'BABYSIT', 'عناية الرضيع'],
+  'CHILDREN CARE': ['CHILD', 'عناية الاطفال'],
+  'TUTORING': ['TUTOR', 'تعليم'],
+  'COMPUTER': ['COMPUTER', 'الكمبيوتر'],
+  'SEWING': ['SEW', 'خياطة'],
+  'CLEANING': ['CLEAN', 'التنظيف'],
+  'WASHING': ['WASH', 'LAUNDRY', 'الغسيل'],
+  'DRIVING': ['DRIV'],
+  'DISABLED CARE': ['DISABL'],
+};
+
+/** Parses the candidate's saved skills into a normalized array (supports arrays, JSON strings, and comma lists). */
+export function getCandidateSkills(candidate: Candidate | any): string[] {
+  let raw: any = candidate?.personalInfo?.skills ?? candidate?.skills;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      raw = parsed;
+    } catch {
+      raw = trimmed.split(',');
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeSkillLabel).filter(Boolean);
+}
+
+/** True when the candidate explicitly has the given skill selected in their personal info. */
+export function candidateHasSelectedSkill(candidate: Candidate | any, skill: string): boolean {
+  const target = normalizeSkillLabel(skill);
+  if (!target) return false;
+  const skills = getCandidateSkills(candidate);
+  if (skills.length === 0) return false;
+  const keywords = SKILL_KEYWORDS[target] || [target];
+  return skills.some((s) => {
+    if (s === target) return true;
+    return keywords.some((kw) => s.includes(normalizeSkillLabel(kw)));
+  });
+}
+
 export function hasSkill(candidate: Candidate, skill: string) {
-  const s = skill.toUpperCase();
+  const s = normalizeSkillLabel(skill);
+
+  // Any skill explicitly selected in the candidate's personal info is always shown as YES
+  if (candidateHasSelectedSkill(candidate, skill)) return 'YES';
+
   const experienced = isExperienced(candidate);
   if (s === 'COOKING' || s === 'ARABIC COOKING') return experienced ? 'YES' : 'NO';
-  if (s === 'IRONING') {
-    return experienced ? (candidate.personalInfo?.skills?.includes(skill) ? 'YES' : 'NO') : 'NO';
-  }
   if (
     s === 'CLEANING' ||
     s === 'WASHING' ||
     s === 'BABY' ||
     s === 'BABY SITTING' ||
-    s === 'BABY_SITTING' ||
-    s === 'CHILDREN CARE' ||
-    s === 'CHILDREN_CARE'
+    s === 'CHILDREN CARE'
   ) {
     return 'YES';
   }
-  return candidate.personalInfo?.skills?.includes(skill) ? 'YES' : 'NO';
+  return 'NO';
+}
+
+const STANDARD_CV_SKILL_ROWS = [
+  'IRONING',
+  'COOKING',
+  'ARABIC COOKING',
+  'SEWING',
+  'COMPUTER',
+  'BABY SITTING',
+  'CHILDREN CARE',
+  'TUTORING',
+  'CLEANING',
+  'WASHING',
+];
+
+/** Returns any additional skills selected on the candidate that do not map to the 10 fixed CV skill rows. */
+export function getOtherSkillsSummary(candidate: Candidate | any): string {
+  const skills = getCandidateSkills(candidate);
+  if (skills.length === 0) return '';
+  const standardKeywords = STANDARD_CV_SKILL_ROWS.flatMap(
+    (row) => SKILL_KEYWORDS[row] || [row]
+  ).map(normalizeSkillLabel);
+
+  const extras = skills.filter(
+    (s) => !standardKeywords.some((kw) => s === kw || s.includes(kw))
+  );
+  return extras.join(', ');
 }
 
 export function getPositionWithSalary(candidate: Candidate) {

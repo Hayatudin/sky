@@ -10,6 +10,7 @@ import {
   getExperienceSummary,
   hasLang,
   hasSkill,
+  getOtherSkillsSummary,
 } from '../cvHelpers';
 
 export interface AgencyBranding {
@@ -299,7 +300,7 @@ export default function RawasiAzmLayout({ candidate, facePhoto, fullBodyPhoto, b
               ))}
               <tr>
                 <td className={`${cellBorder} px-1.5 py-1 ${labelClass}`}>Other skills</td>
-                <td className={`${cellBorder} px-1.5 py-1 text-center`}>NO</td>
+                <td className={`${cellBorder} px-1.5 py-1 text-center text-[10px]`}>{getOtherSkillsSummary(candidate) || 'NO'}</td>
                 <td className={`${cellBorder} px-1.5 py-1 text-right font-bold`} dir="rtl">خبرات أخري</td>
                 <td className={`${cellBorder} px-1.5 py-1 ${labelClass}`}>Remarks</td>
                 <td className={`${cellBorder} px-1.5 py-1 text-center`} colSpan={2}></td>

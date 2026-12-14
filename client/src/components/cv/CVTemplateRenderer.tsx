@@ -3,6 +3,22 @@
 import React from 'react';
 import { Candidate } from '@/types';
 import { getTemplateComponent } from '@/lib/cv-templates';
+import { getCandidateSkills } from './cvHelpers';
+
+function parseArrayField<T = any>(raw: any): T[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 interface CVTemplateRendererProps {
   templateId: string;
@@ -44,9 +60,9 @@ export function makeSafeCandidate(c: Candidate): Candidate {
       state:                     pi.state                     ?? '',
       country:                   pi.country                   ?? '',
       educationLevel:            pi.educationLevel            ?? '',
-      languages:                 Array.isArray(pi.languages)       ? pi.languages       : [],
-      workExperience:            Array.isArray(pi.workExperience)  ? pi.workExperience  : [],
-      skills:                    Array.isArray(pi.skills)          ? pi.skills          : [],
+      languages:                 parseArrayField(pi.languages),
+      workExperience:            parseArrayField(pi.workExperience),
+      skills:                    getCandidateSkills({ personalInfo: pi, skills: (c as any).skills }),
       medicalStatus:             pi.medicalStatus             ?? 'Pending',
       knownConditions:           pi.knownConditions           ?? '',
       additionalPhones:          Array.isArray(pi.additionalPhones) ? pi.additionalPhones : [],

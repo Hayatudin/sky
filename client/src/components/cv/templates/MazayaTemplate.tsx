@@ -11,6 +11,7 @@ import {
   getPositionWithSalary,
   hasLang,
   hasSkill,
+  getOtherSkillsSummary,
 } from '../cvHelpers';
 
 interface CVTemplateProps {
@@ -250,7 +251,7 @@ export default function MazayaTemplate({ candidate, facePhoto, fullBodyPhoto }: 
               ))}
               <tr>
                 <td className={`${cellBorder} px-1.5 py-1 ${labelClass}`}>Other skills</td>
-                <td className={`${cellBorder} px-1.5 py-1 text-center`}></td>
+                <td className={`${cellBorder} px-1.5 py-1 text-center text-[10px]`}>{getOtherSkillsSummary(candidate)}</td>
                 <td className={`${cellBorder} px-1.5 py-1 text-right font-bold`} dir="rtl">خبرات أخري</td>
                 <td className={`${cellBorder} px-1.5 py-1 ${labelClass}`}>Remarks</td>
                 <td className={`${cellBorder} px-1.5 py-1 text-center`} colSpan={2}></td>

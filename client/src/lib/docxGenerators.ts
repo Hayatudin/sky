@@ -1,7 +1,7 @@
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, AlignmentType, VerticalAlign, BorderStyle, WidthType, HeightRule, TextDirection, Header, TableAnchorType, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign, TextWrappingType, ShadingType } from 'docx';
 import { getFileUrl } from './utils';
 import { Candidate } from '@/types';
-import { getCleanNationality } from '@/components/cv/cvHelpers';
+import { getCleanNationality, candidateHasSelectedSkill } from '@/components/cv/cvHelpers';
 import QRCode from 'qrcode';
 
 // Helper to generate QR code as PNG ArrayBuffer
@@ -171,17 +171,15 @@ export async function generateAlShablanNativeDocx(candidate: Candidate, facePhot
   const hasLang = (lang: string) => candidate.personalInfo?.languages?.includes(lang) ? 'YES' : 'NO';
   const isExperienced = candidate.personalInfo?.workExperience?.some((e: any) => e.experienceStatus === 'Have experience') || false;
   const hasSkill = (skill: string) => {
+    if (candidateHasSelectedSkill(candidate, skill)) return 'YES';
     const s = skill.toUpperCase();
     if (s === 'COOKING' || s === 'ARABIC COOKING') {
       return isExperienced ? 'YES' : 'NO';
     }
-    if (s === 'IRONING') {
-      return (!isExperienced) ? 'NO' : (candidate.personalInfo?.skills?.includes(skill) ? 'YES' : 'NO');
-    }
     if (s === 'CLEANING' || s === 'WASHING' || s === 'BABY' || s === 'BABY SITTING' || s === 'BABY_SITTING' || s === 'CHILDREN CARE' || s === 'CHILDREN_CARE') {
       return 'YES';
     }
-    return candidate.personalInfo?.skills?.includes(skill) ? 'YES' : 'NO';
+    return 'NO';
   };
 
   const doc = new Document({
