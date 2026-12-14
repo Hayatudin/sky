@@ -112,7 +112,7 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
         const timer = setTimeout(() => {
           cleanup();
           reject(new Error('Timed out reading auth request body'));
-        }, 10000);
+        }, 20000);
         const onData = (chunk: Buffer) => chunks.push(chunk);
         const onEnd = () => { cleanup(); resolve(Buffer.concat(chunks).toString('utf8')); };
         const onError = (err: Error) => { cleanup(); reject(err); };
@@ -458,7 +458,7 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 });
 
 // Start server
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`🚀 Server ready at http://localhost:${PORT}`);
 
   // Run database self-healing checks asynchronously in background so app boots instantly
@@ -468,3 +468,8 @@ app.listen(PORT, () => {
     });
   }, 3000);
 });
+
+// Tolerate slow clients and reverse proxy keep-alive reuse without premature 502 resets
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 120000;

@@ -61,7 +61,7 @@ if (unixSocket && !isCloud) {
       keepAliveInitialDelay: 0,
       maxIdle: 20,
       idleTimeout: 60000,
-      connectTimeout: 8000,
+      connectTimeout: 15000,
     };
   } catch {
     poolOptions = {
@@ -76,7 +76,7 @@ if (unixSocket && !isCloud) {
       keepAliveInitialDelay: 0,
       maxIdle: 20,
       idleTimeout: 60000,
-      connectTimeout: 8000,
+      connectTimeout: 15000,
     };
   }
 } else {
@@ -96,7 +96,7 @@ if (unixSocket && !isCloud) {
     keepAliveInitialDelay: 0,
     maxIdle: 20,
     idleTimeout: 60000,
-    connectTimeout: 8000,
+    connectTimeout: 15000,
     ...(isCloud && {
       ssl: {
         rejectUnauthorized: false,

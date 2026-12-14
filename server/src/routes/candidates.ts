@@ -119,8 +119,7 @@ router.get('/', async (req: Request, res: Response) => {
     const role = (session?.user as any)?.role;
     const isSuperAdmin = role === 'super_admin';
 
-    // Fetch all brokers and their lock status safely
-    const lockMap = await getBrokerLockMap();
+    // Fetch all brokers and their lock status in a single query (with safe fallback)
     const brokerMap = new Map<string, any>();
     try {
       const dbBrokers = await db.select({ id: broker.id, name: broker.name, isLocked: broker.isLocked }).from(broker);
@@ -128,11 +127,22 @@ router.get('/', async (req: Request, res: Response) => {
         brokerMap.set(b.id, {
           id: b.id,
           name: b.name,
-          isLocked: lockMap[b.id] ?? b.isLocked ?? false
+          isLocked: b.isLocked ?? false
         });
       }
     } catch (err) {
-      console.warn('Could not fetch brokers for candidates mapping:', err);
+      try {
+        const dbBrokers = await db.select({ id: broker.id, name: broker.name }).from(broker);
+        for (const b of dbBrokers) {
+          brokerMap.set(b.id, {
+            id: b.id,
+            name: b.name,
+            isLocked: false
+          });
+        }
+      } catch (fallbackErr) {
+        console.warn('Could not fetch brokers for candidates mapping:', fallbackErr);
+      }
     }
 
     const userAgency = getMajorAgencyFromServerUser(session?.user);
