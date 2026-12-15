@@ -12,6 +12,37 @@ export const dynamic = 'force-dynamic';
 // ─── mode types ────────────────────────────────────────────────────────────────
 type Mode = 'signin' | 'signup';
 
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_BETTER_AUTH_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:4000'
+).replace(/\/$/, '');
+
+async function probeBackendHealth(timeoutMs = 8000): Promise<{ reachable: boolean; dbConnected: boolean; detail?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json?.db === 'connected') {
+      return { reachable: true, dbConnected: true };
+    }
+    return {
+      reachable: true,
+      dbConnected: false,
+      detail: json?.error || `HTTP ${res.status}`,
+    };
+  } catch {
+    return { reachable: false, dbConnected: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -23,10 +54,15 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd]  = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSlowNetwork, setIsSlowNetwork] = useState(false);
   const [error, setError]     = useState('');
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    setMounted(true);
+    // Warm up cPanel Passenger Node server + MySQL pool before user finishes typing
+    fetch(`${API_BASE_URL}/api/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
+  }, []);
 
   // reset error when switching modes
   useEffect(() => { setError(''); }, [mode]);
@@ -35,33 +71,53 @@ function LoginForm() {
     e.preventDefault();
     setError('');
     setIsLoading(true);
+    setIsSlowNetwork(false);
 
-    // Wraps any promise with a timeout so DB hangs don't freeze the UI forever
+    const slowTimer = setTimeout(() => setIsSlowNetwork(true), 6000);
+
+    // Wraps any promise with a generous cutoff for slow networks + auth client retries
     function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+      let timer: ReturnType<typeof setTimeout>;
       return Promise.race([
-        promise,
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('TIMEOUT')), ms)
-        ),
+        promise.finally(() => clearTimeout(timer)),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
+        }),
       ]);
     }
 
+    const resolveConnectionErrorMessage = async (rawMsg: string): Promise<string> => {
+      const health = await probeBackendHealth(8000);
+      if (health.reachable && !health.dbConnected) {
+        return 'Our authentication service is temporarily unavailable. Please try again in a few moments.';
+      }
+      if (health.reachable && health.dbConnected) {
+        return 'Your network connection timed out while signing in. Please try again.';
+      }
+      const lower = rawMsg.toLowerCase();
+      if (lower === 'timeout' || lower.includes('abort') || lower.includes('timed out')) {
+        return 'The request took too long due to a slow network connection. Please check your internet and try again.';
+      }
+      return 'Unable to reach the sign-in service right now. Please check your internet connection and try again.';
+    };
+
     try {
       if (mode === 'signup') {
-        if (!name.trim()) { setError('Please enter your name.'); setIsLoading(false); return; }
+        if (!name.trim()) { setError('Please enter your name.'); return; }
 
         const { data, error: signUpError } = await withTimeout(
           signUp.email({ email, password, name: name.trim() }),
-          25000
+          75000
         );
 
         if (!signUpError && data) { router.push('/'); return; }
 
         const msg = (signUpError as any)?.message || (signUpError as any)?.error || '';
+        const status = (signUpError as any)?.status;
         if (msg.toLowerCase().includes('already exists')) {
           setError('An account with this email already exists. Please sign in.');
-        } else if (!msg) {
-          setError('Database unreachable — server is running but database is not responding. Check DATABASE_URL in server/.env and restart the server.');
+        } else if (!msg || !status || status >= 500 || msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('timeout') || msg.toLowerCase().includes('abort')) {
+          setError(await resolveConnectionErrorMessage(msg));
         } else {
           setError(msg);
         }
@@ -71,7 +127,7 @@ function LoginForm() {
       // ── Sign In ──────────────────────────────────────────────────────────
       const { data: signInData, error: signInError } = await withTimeout(
         signIn.email({ email, password }),
-        25000
+        75000
       );
 
       if (!signInError && signInData) {
@@ -87,32 +143,39 @@ function LoginForm() {
       }
 
       const signInMsg = (signInError as any)?.message || (signInError as any)?.error || '';
+      const signInStatus = (signInError as any)?.status;
 
-      if (!signInMsg) {
-        // Empty error = server responded but DB failed internally
-        setError('Database unreachable — server is up but cannot connect to MySQL database. Check DATABASE_URL in server/.env and restart the server.');
-      } else if (
+      if (
         signInMsg.toLowerCase().includes('invalid') ||
         signInMsg.toLowerCase().includes('password') ||
         signInMsg.toLowerCase().includes('credentials')
       ) {
         setError('Invalid email or password.');
+      } else if (!signInMsg || !signInStatus || signInStatus >= 500 || signInMsg.toLowerCase().includes('fetch') || signInMsg.toLowerCase().includes('timeout') || signInMsg.toLowerCase().includes('abort')) {
+        setError(await resolveConnectionErrorMessage(signInMsg));
       } else {
         setError(signInMsg);
       }
 
     } catch (err: any) {
       const msg: string = err?.message || '';
-      if (msg === 'TIMEOUT') {
-        setError('Request timed out — server is running but MySQL database is not responding. Check DATABASE_URL in server/.env and restart the server.');
-      } else if (msg === 'Failed to fetch' || msg.includes('ECONNREFUSED')) {
-        setError('Cannot reach backend server — please check backend server URL and connectivity.');
+      if (
+        msg === 'TIMEOUT' ||
+        msg === 'Failed to fetch' ||
+        err?.name === 'AbortError' ||
+        err?.name === 'TimeoutError' ||
+        msg.includes('ECONNREFUSED') ||
+        msg.toLowerCase().includes('network')
+      ) {
+        setError(await resolveConnectionErrorMessage(msg));
       } else {
-        setError(msg || 'An unexpected error occurred.');
+        setError('Sign in could not be completed. Please try again.');
       }
       console.error('Auth error:', err);
     } finally {
+      clearTimeout(slowTimer);
       setIsLoading(false);
+      setIsSlowNetwork(false);
     }
   };
 
@@ -277,7 +340,9 @@ function LoginForm() {
               {isLoading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  {mode === 'signin' ? 'Signing in…' : 'Creating account…'}
+                  {isSlowNetwork
+                    ? 'Slow connection — still connecting…'
+                    : (mode === 'signin' ? 'Signing in…' : 'Creating account…')}
                 </>
               ) : (
                 mode === 'signin' ? 'Get Started' : 'Create Account'

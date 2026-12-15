@@ -94,36 +94,39 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
     else if (value) headers.set(key, value as string);
   }
 
-  let body: string | undefined;
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    if (req.readableEnded) {
-      body = typeof (req as any).body === 'string'
-        ? (req as any).body
-        : ((req as any).body ? JSON.stringify((req as any).body) : '');
-    } else {
-      body = await new Promise<string>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        const cleanup = () => {
-          clearTimeout(timer);
-          req.off('data', onData);
-          req.off('end', onEnd);
-          req.off('error', onError);
-        };
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error('Timed out reading auth request body'));
-        }, 20000);
-        const onData = (chunk: Buffer) => chunks.push(chunk);
-        const onEnd = () => { cleanup(); resolve(Buffer.concat(chunks).toString('utf8')); };
-        const onError = (err: Error) => { cleanup(); reject(err); };
-        req.on('data', onData);
-        req.on('end', onEnd);
-        req.on('error', onError);
-      });
-    }
-  }
-
   try {
+    let body: string | undefined;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (req.readableEnded) {
+        body = typeof (req as any).body === 'string'
+          ? (req as any).body
+          : ((req as any).body ? JSON.stringify((req as any).body) : '');
+      } else {
+        body = await new Promise<string>((resolve, reject) => {
+          const chunks: Buffer[] = [];
+          const cleanup = () => {
+            clearTimeout(timer);
+            req.off('data', onData);
+            req.off('end', onEnd);
+            req.off('error', onError);
+            req.off('aborted', onAborted);
+          };
+          const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error('Timed out reading auth request body'));
+          }, 20000);
+          const onData = (chunk: Buffer) => chunks.push(chunk);
+          const onEnd = () => { cleanup(); resolve(Buffer.concat(chunks).toString('utf8')); };
+          const onError = (err: Error) => { cleanup(); reject(err); };
+          const onAborted = () => { cleanup(); reject(new Error('Auth request aborted by client')); };
+          req.on('data', onData);
+          req.on('end', onEnd);
+          req.on('error', onError);
+          req.on('aborted', onAborted);
+        });
+      }
+    }
+
     const request = new globalThis.Request(url, {
       method: req.method,
       headers,
