@@ -38,7 +38,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   '/candidates': ['super_admin', 'processor', 'coordinator', 'genaral', 'calling'],
   '/quick-registration': ['super_admin', 'genaral', 'calling'],
   '/calling': ['super_admin', 'registrar', 'processor', 'coordinator', 'accountant', 'video_uploader', 'agency', 'genaral', 'calling', 'user'],
-  '/quick-registered': ['super_admin', 'registrar', 'processor', 'genaral'],
+  '/quick-registered': ['super_admin', 'registrar', 'processor', 'genaral', 'calling'],
   '/requested': ['super_admin', 'coordinator', 'accountant', 'genaral'],
   '/fit-candidates': [], // temporarily hidden — re-enable by restoring: ['super_admin', 'coordinator', 'genaral']
   '/registration': ['super_admin', 'processor', 'genaral'],
