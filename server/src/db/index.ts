@@ -55,12 +55,12 @@ if (unixSocket && !isCloud) {
       password: decodeURIComponent(parsed.password || '@Sky132435'),
       database: parsed.pathname ? parsed.pathname.replace(/^\//, '') : 'skyforoo_db',
       waitForConnections: true,
-      connectionLimit: 20,
+      connectionLimit: 10,
       queueLimit: 0,
       enableKeepAlive: true,
       keepAliveInitialDelay: 0,
-      maxIdle: 20,
-      idleTimeout: 60000,
+      maxIdle: 5,
+      idleTimeout: 30000,
       connectTimeout: 15000,
     };
   } catch {
@@ -70,12 +70,12 @@ if (unixSocket && !isCloud) {
       password: '@Sky132435',
       database: 'skyforoo_db',
       waitForConnections: true,
-      connectionLimit: 20,
+      connectionLimit: 10,
       queueLimit: 0,
       enableKeepAlive: true,
       keepAliveInitialDelay: 0,
-      maxIdle: 20,
-      idleTimeout: 60000,
+      maxIdle: 5,
+      idleTimeout: 30000,
       connectTimeout: 15000,
     };
   }
@@ -90,12 +90,12 @@ if (unixSocket && !isCloud) {
   poolOptions = {
     uri: cleanUrl,
     waitForConnections: true,
-    connectionLimit: 20,
+    connectionLimit: 10,
     queueLimit: 0,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
-    maxIdle: 20,
-    idleTimeout: 60000,
+    maxIdle: 5,
+    idleTimeout: 30000,
     connectTimeout: 15000,
     ...(isCloud && {
       ssl: {

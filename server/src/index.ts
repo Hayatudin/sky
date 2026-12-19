@@ -6,6 +6,11 @@ import path from 'path';
 import fs from 'fs';
 import helmet from 'helmet';
 
+// Keep libuv threadpool conservative on shared CloudLinux/cPanel hosts to avoid EAGAIN (NPROC)
+if (!process.env.UV_THREADPOOL_SIZE) {
+  process.env.UV_THREADPOOL_SIZE = '2';
+}
+
 // Capture Passenger's injected port/socket BEFORE dotenv might overwrite it with PORT=4000
 const PASSENGER_PORT = process.env.PORT;
 
@@ -97,7 +102,7 @@ app.all('/api/auth/*', async (req: Request, res: Response) => {
   try {
     let body: string | undefined;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      if (req.readableEnded) {
+      if (req.readableEnded || req.complete) {
         body = typeof (req as any).body === 'string'
           ? (req as any).body
           : ((req as any).body ? JSON.stringify((req as any).body) : '');
@@ -472,7 +477,7 @@ const server = app.listen(PORT, () => {
   }, 3000);
 });
 
-// Tolerate slow clients and reverse proxy keep-alive reuse without premature 502 resets
-server.keepAliveTimeout = 65000;
-server.headersTimeout = 66000;
-server.requestTimeout = 120000;
+// Allow large uploads without premature timeouts while avoiding holding LiteSpeed lsnode sockets open
+if (server && typeof server === 'object') {
+  server.requestTimeout = 120000;
+}

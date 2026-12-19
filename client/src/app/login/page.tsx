@@ -60,8 +60,20 @@ function LoginForm() {
 
   useEffect(() => {
     setMounted(true);
-    // Warm up cPanel Passenger Node server + MySQL pool before user finishes typing
-    fetch(`${API_BASE_URL}/api/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
+    // Warm up cPanel Node server + MySQL pool without leaving a hanging socket
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    fetch(`${API_BASE_URL}/api/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
 
   // reset error when switching modes
@@ -87,18 +99,21 @@ function LoginForm() {
     }
 
     const resolveConnectionErrorMessage = async (rawMsg: string): Promise<string> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return 'You appear to be offline. Please check your internet connection and try again.';
+      }
       const health = await probeBackendHealth(8000);
       if (health.reachable && !health.dbConnected) {
         return 'Our authentication service is temporarily unavailable. Please try again in a few moments.';
       }
       if (health.reachable && health.dbConnected) {
-        return 'Your network connection timed out while signing in. Please try again.';
+        return 'Sign-in timed out while waiting for the server. Please try again.';
       }
       const lower = rawMsg.toLowerCase();
       if (lower === 'timeout' || lower.includes('abort') || lower.includes('timed out')) {
-        return 'The request took too long due to a slow network connection. Please check your internet and try again.';
+        return 'The authentication server is taking too long to respond or is currently unavailable. Please try again shortly.';
       }
-      return 'Unable to reach the sign-in service right now. Please check your internet connection and try again.';
+      return 'Unable to reach the authentication server right now. The service may be restarting or temporarily unavailable.';
     };
 
     try {
