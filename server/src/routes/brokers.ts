@@ -514,6 +514,58 @@ router.patch('/:id/toggle-lock', async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/brokers/:id/lock-candidates — Lock or unlock a batch of candidates for a broker
+router.post('/:id/lock-candidates', async (req: Request, res: Response) => {
+  try {
+    const session = await getSession(req);
+    const userAgency = (session?.user as any)?.majorAgency || 'Sky';
+    const role = (session?.user as any)?.role;
+    if (role === 'genaral') {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const { id } = req.params;
+    const { candidateIds, isLocked = true } = req.body;
+
+    if (!Array.isArray(candidateIds) || candidateIds.length === 0) {
+      return res.status(400).json({ error: 'candidateIds must be a non-empty array' });
+    }
+
+    const brokerRecord = await db.query.broker.findFirst({ where: eq(broker.id, id) });
+    if (!brokerRecord || (!brokerRecord.isVip && brokerRecord.majorAgency !== userAgency)) {
+      return res.status(404).json({ error: 'Broker not found' });
+    }
+
+    const validIds = candidateIds.filter((cid): cid is string => typeof cid === 'string' && cid.trim().length > 0);
+    if (validIds.length === 0) {
+      return res.status(400).json({ error: 'No valid candidate IDs provided' });
+    }
+
+    const lockState = Boolean(isLocked);
+    const conditions = [eq(candidate.brokerId, id), inArray(candidate.id, validIds)];
+    if (!brokerRecord.isVip) {
+      conditions.push(eq(candidate.majorAgency, userAgency));
+    }
+
+    const [updateResult] = await db.update(candidate)
+      .set({ isLocked: lockState })
+      .where(and(...conditions));
+
+    const updatedCount = (updateResult as any)?.affectedRows ?? validIds.length;
+    console.log(`[BROKER-CANDIDATES-LOCK] Broker "${brokerRecord.name}": ${lockState ? 'LOCKED' : 'UNLOCKED'} ${updatedCount} candidate(s)`);
+
+    res.json({
+      success: true,
+      updatedCount,
+      isLocked: lockState,
+      candidateIds: validIds,
+    });
+  } catch (error: any) {
+    console.error('Failed to bulk lock broker candidates:', error);
+    res.status(500).json({ error: error?.message || 'Failed to update candidate lock status' });
+  }
+});
+
 // POST /api/brokers/move-bulk — Move multiple brokers to a leader
 router.post('/move-bulk', async (req: Request, res: Response) => {
   try {

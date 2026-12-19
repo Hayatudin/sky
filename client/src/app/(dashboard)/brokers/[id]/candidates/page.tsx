@@ -337,6 +337,8 @@ export default function BrokerCandidatesPage() {
   const [isMoving, setIsMoving] = useState(false);
   const [brokerSearchQuery, setBrokerSearchQuery] = useState('');
   const [lockingCandidateId, setLockingCandidateId] = useState<string | null>(null);
+  const [lockCountInput, setLockCountInput] = useState('');
+  const [isBulkLocking, setIsBulkLocking] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
   const menuBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -1060,6 +1062,49 @@ export default function BrokerCandidatesPage() {
     }
   };
 
+  const handleLockFirstCandidates = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const count = parseInt(lockCountInput, 10);
+    if (!Number.isFinite(count) || count <= 0) {
+      showToast('Please enter a valid number of candidates to lock', 'error');
+      return;
+    }
+
+    const unlockedTargets = filteredCandidates.filter(c => !c.isLocked).slice(0, count);
+    if (unlockedTargets.length === 0) {
+      showToast('All matching candidates are already locked', 'error');
+      return;
+    }
+
+    const targetIds = unlockedTargets.map(c => c.id);
+    const targetIdSet = new Set(targetIds);
+
+    setIsBulkLocking(true);
+    try {
+      const res = await api(`/api/brokers/${brokerId}/lock-candidates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ candidateIds: targetIds, isLocked: true }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to lock candidates');
+      }
+
+      setCandidates(prev => prev.map(c =>
+        targetIdSet.has(c.id) ? { ...c, isLocked: true } : c
+      ));
+      setSelectedIds(prev => prev.filter(id => !targetIdSet.has(id)));
+      setLockCountInput('');
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
+      showToast(`Locked first ${unlockedTargets.length} candidate${unlockedTargets.length > 1 ? 's' : ''}`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to lock candidates', 'error');
+    } finally {
+      setIsBulkLocking(false);
+    }
+  };
+
   const fetchBrokerData = async () => {
     try {
       setIsLoading(true);
@@ -1358,14 +1403,44 @@ export default function BrokerCandidatesPage() {
             </div>
           </div>
 
-          {(searchQuery || religionFilter || flaggedFilter !== 'unflagged' || agencyFilter !== 'all') && (
-            <button
-              onClick={() => { setSearchQuery(''); setReligionFilter(''); setFlaggedFilter('unflagged'); setAgencyFilter('all'); }}
-              className="px-4 py-2.5 rounded-xl text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-red-50 transition-colors flex items-center gap-2 border border-red-200"
-            >
-              <Trash2 size={12} /> Clear All Filters
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
+            {role !== 'genaral' && (
+              <form onSubmit={handleLockFirstCandidates} className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, filteredCandidates.filter(c => !c.isLocked).length)}
+                  value={lockCountInput}
+                  onChange={(e) => setLockCountInput(e.target.value)}
+                  placeholder="Lock qty..."
+                  aria-label="Number of first candidates to lock"
+                  disabled={isBulkLocking}
+                  className="w-28 h-10 px-3 bg-gray-50/70 border border-border rounded-xl text-sm font-semibold text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-400 transition-all"
+                />
+                <button
+                  type="submit"
+                  disabled={isBulkLocking || !lockCountInput || parseInt(lockCountInput, 10) <= 0}
+                  className="h-10 px-4 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                >
+                  {isBulkLocking ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Lock size={14} />
+                  )}
+                  Lock
+                </button>
+              </form>
+            )}
+
+            {(searchQuery || religionFilter || flaggedFilter !== 'unflagged' || agencyFilter !== 'all') && (
+              <button
+                onClick={() => { setSearchQuery(''); setReligionFilter(''); setFlaggedFilter('unflagged'); setAgencyFilter('all'); }}
+                className="px-4 py-2.5 rounded-xl text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-red-50 transition-colors flex items-center gap-2 border border-red-200 cursor-pointer"
+              >
+                <Trash2 size={12} /> Clear All Filters
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Agency Tab Filter Tabs Bar */}
