@@ -18,10 +18,13 @@ import { getTemplateOptionsForAgency, getUserMajorAgency, resolveCandidateOffice
 import { useSession } from '@/lib/auth-client';
 
 function DirectRegistrationModal({ onClose, onSuccess, brokers }: { onClose: () => void, onSuccess: () => void, brokers: any[] }) {
+  const { data: session } = useSession();
+  const userAgency = getUserMajorAgency(session?.user);
+  const templateOptions = getTemplateOptionsForAgency(userAgency);
   // Basic & Visa Info
   const [fullName, setFullName] = React.useState('');
   const [passportNumber, setPassportNumber] = React.useState('');
-  const [agency, setAgency] = React.useState('rawasi');
+  const [agency, setAgency] = React.useState(templateOptions[0]?.id || 'rawasi');
   const [visaOrContractNumber, setVisaOrContractNumber] = React.useState('');
   const [visaDate, setVisaDate] = React.useState('');
   const [job, setJob] = React.useState('HOUSE MAID');
@@ -191,9 +194,9 @@ function DirectRegistrationModal({ onClose, onSuccess, brokers }: { onClose: () 
               <div>
                 <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">CV Agency (Template) *</label>
                 <select required value={agency} onChange={e => setAgency(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-border bg-white text-sm focus:outline-none focus:border-primary">
-                  <option value="rawasi">Rawasi (RAWASI ALIMTIAZ)</option>
-                  <option value="azm">Azm (AZM ALINJAZ)</option>
-                  <option value="mazaya">Mazaya (MAZAYA RECRUITMENT)</option>
+                  {templateOptions.map(opt => (
+                    <option key={opt.id} value={opt.id}>{opt.name}</option>
+                  ))}
                 </select>
               </div>
               <div>

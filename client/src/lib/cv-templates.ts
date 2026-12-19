@@ -3,10 +3,11 @@ import { Candidate } from '@/types';
 import RawasiTemplate from '@/components/cv/templates/RawasiTemplate';
 import AzmTemplate from '@/components/cv/templates/AzmTemplate';
 import MazayaTemplate from '@/components/cv/templates/MazayaTemplate';
+import KU2Template from '@/components/cv/templates/KU2Template';
 import NorthGateTemplate from '@/components/cv/templates/NorthGateTemplate';
 import DaeymanTemplate from '@/components/cv/templates/DaeymanTemplate';
 
-export type CVTemplateId = 'rawasi' | 'azm' | 'mazaya' | 'northgate' | 'daeyman';
+export type CVTemplateId = 'rawasi' | 'azm' | 'mazaya' | 'khuzam' | 'northgate' | 'daeyman';
 
 export const DEFAULT_CV_TEMPLATE_ID: CVTemplateId = 'rawasi';
 
@@ -68,6 +69,19 @@ export const CV_TEMPLATES: CVTemplateDefinition[] = [
     bgLight: 'bg-primary-50',
     agency: 'Sky',
     component: MazayaTemplate,
+  },
+  {
+    id: 'khuzam',
+    name: 'Khuzam',
+    shortName: 'Khuzam',
+    fullName: 'KHUZAM ALHUWAIZI RECRUITMENT COMPANY',
+    category: 'Professional',
+    description: 'Khuzam Alhuwaizi recruitment',
+    color: 'bg-emerald-600',
+    textColor: 'text-emerald-700',
+    bgLight: 'bg-emerald-50',
+    agency: 'Sky',
+    component: KU2Template,
   },
   // ── Fenero Templates ───────────────────────────────────────────────
   {
@@ -157,7 +171,10 @@ const LEGACY_TEMPLATE_MAP: Record<string, CVTemplateId> = {
   mazaya: 'mazaya',
   ma: 'mazaya',
   ka7: 'rawasi',
-  ku2: 'rawasi',
+  ku2: 'khuzam',
+  'ku-2': 'khuzam',
+  khuzam: 'khuzam',
+  'khuzam-alhuwaizi': 'khuzam',
   ussus: 'rawasi',
   'al-shablan': 'rawasi',
   alshablan: 'rawasi',
