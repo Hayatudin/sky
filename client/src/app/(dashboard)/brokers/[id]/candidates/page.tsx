@@ -590,6 +590,7 @@ export default function BrokerCandidatesPage() {
       setCandidates(prev => prev.map(c =>
         c.id === candidateId ? { ...c, medicalStatus: newStatus } : c
       ));
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
       showToast(`Medical status updated to ${newStatus}`);
       if (newStatus === 'Unfit') {
         fetchBrokerData();

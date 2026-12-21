@@ -15,9 +15,11 @@ import Select from '@/components/ui/Select';
 import { Candidate } from '@/types';
 
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
-import { cn, getFileUrl } from '@/lib/utils';
+import { cn, getFileUrl, hasWorkExperience } from '@/lib/utils';
+import { countries as presetCountries } from '@/data/mockData';
+import { getExperienceSummary } from '@/components/cv/cvHelpers';
 
-import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId } from '@/lib/cv-templates';
+import { getTemplatesForAgency, getTemplateOptionsForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId, resolveCandidateOfficeId } from '@/lib/cv-templates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
 import CVPreviewModal from '@/components/cv/CVPreviewModal';
 import DownloadOptionModal from '@/components/cv/DownloadOptionModal';
@@ -35,8 +37,10 @@ export default function FitCandidatesPage() {
   ];
   const { candidates: allCandidates, isLoading, mutate } = useCandidates();
   const [searchQuery, setSearchQuery] = useState('');
-  const [languageFilter, setLanguageFilter] = useState('');
+  const [religionFilter, setReligionFilter] = useState('');
+  const [experienceFilter, setExperienceFilter] = useState('');
   const [flaggedFilter, setFlaggedFilter] = useState('unflagged');
+  const [countryFilter, setCountryFilter] = useState('');
   const [agencyFilter, setAgencyFilter] = useState('all');
   const [visaFilter, setVisaFilter] = useState<'visa-selected' | 'pending'>('pending');
 
@@ -187,16 +191,56 @@ export default function FitCandidatesPage() {
 
   // Filter candidates list
   const fitCandidates = useMemo(() => {
-    return allCandidates.filter(c => c.personalInfo?.medicalStatus === 'Fit');
+    return allCandidates.filter(c => (c.personalInfo?.medicalStatus || '').trim().toLowerCase() === 'fit');
   }, [allCandidates]);
+
+  // Helper to extract normalized country list for a candidate (work experience countries + country)
+  const getCandidateCountries = useCallback((c: Candidate): string[] => {
+    const found = new Set<string>();
+    const addCountry = (val?: string | null) => {
+      if (!val || typeof val !== 'string') return;
+      const clean = val.trim().toUpperCase();
+      if (clean && clean !== '-' && clean !== 'N/A' && clean !== 'NONE') {
+        found.add(clean);
+      }
+    };
+
+    const exps = Array.isArray(c.personalInfo?.workExperience) ? c.personalInfo.workExperience : [];
+    for (const exp of exps) {
+      addCountry((exp as any)?.country);
+    }
+
+    const { expCountry } = getExperienceSummary(c);
+    if (expCountry) {
+      for (const part of expCountry.split(',')) {
+        addCountry(part);
+      }
+    }
+
+    addCountry(c.personalInfo?.country);
+    return Array.from(found);
+  }, []);
+
+  const countryOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of presetCountries) {
+      set.add(c.trim().toUpperCase());
+    }
+    for (const c of fitCandidates) {
+      for (const countryName of getCandidateCountries(c)) {
+        set.add(countryName);
+      }
+    }
+    return [
+      { value: '', label: 'All Countries' },
+      ...Array.from(set).sort().map(c => ({ value: c, label: c })),
+    ];
+  }, [fitCandidates, getCandidateCountries]);
 
   // Helper to extract candidate template ID
   const getNormalizedTemplateId = (c: Candidate) => {
-    const cvs = c.generatedCVs || [];
-    const firstCV = cvs[0];
-    if (!firstCV) return null;
-    const templateId = typeof firstCV === 'string' ? firstCV : firstCV.templateId;
-    return templateId ? normalizeTemplateId(templateId) : null;
+    const officeId = resolveCandidateOfficeId(c as any);
+    return officeId ? normalizeTemplateId(officeId) : null;
   };
 
   const filtered = useMemo(() => {
@@ -208,37 +252,50 @@ export default function FitCandidatesPage() {
       const query = searchQuery.toLowerCase();
       const matchesSearch = name.includes(query) || passport.includes(query) || shelfId.includes(query);
 
-      // 2. Language Filter
-      const matchesLanguage = !languageFilter
+      // 2. Religion Filter
+      const rel = (c.personalInfo?.religion || '').toLowerCase().trim();
+      const matchesReligion = !religionFilter
         ? true
-        : languageFilter === 'muslim'
-          ? (c.personalInfo?.religion?.toLowerCase() === 'muslim' || c.personalInfo?.religion?.toLowerCase() === 'islam')
-          : (c.personalInfo?.religion?.toLowerCase() !== 'muslim' && c.personalInfo?.religion?.toLowerCase() !== 'islam');
+        : religionFilter === 'muslim'
+          ? (rel === 'muslim' || rel === 'islam')
+          : (rel !== 'muslim' && rel !== 'islam');
 
-      // 3. Flagged Filter
+      // 3. Experience Filter
+      const matchesExperience = !experienceFilter
+        ? true
+        : experienceFilter === 'experienced'
+          ? hasWorkExperience(c)
+          : !hasWorkExperience(c);
+
+      // 4. Flagged Filter
       const matchesFlagged = flaggedFilter
         ? flaggedFilter === 'flagged' ? c.isFlagged === true : c.isFlagged === false
         : true;
 
-      // 4. Agency (template) Filter
+      // 5. Country Filter
+      const matchesCountry = !countryFilter
+        ? true
+        : getCandidateCountries(c).includes(countryFilter.toUpperCase());
+
+      // 6. Agency (template) Filter
       const matchesAgency = agencyFilter === 'all'
         ? true
         : getNormalizedTemplateId(c) === agencyFilter.toLowerCase();
 
-      // 5. Visa Status Filter
+      // 7. Visa Status Filter
       const matchesVisa = visaFilter === 'visa-selected'
         ? c.visaSelected === true
         : c.visaSelected !== true;
 
-      return matchesSearch && matchesLanguage && matchesFlagged && matchesAgency && matchesVisa;
+      return matchesSearch && matchesReligion && matchesExperience && matchesFlagged && matchesCountry && matchesAgency && matchesVisa;
     });
-  }, [fitCandidates, searchQuery, languageFilter, flaggedFilter, agencyFilter, visaFilter]);
+  }, [fitCandidates, searchQuery, religionFilter, experienceFilter, flaggedFilter, countryFilter, agencyFilter, visaFilter, getCandidateCountries]);
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
-  }, [searchQuery, languageFilter, flaggedFilter, agencyFilter, visaFilter]);
+  }, [searchQuery, religionFilter, experienceFilter, flaggedFilter, countryFilter, agencyFilter, visaFilter]);
 
   const deleteCandidate = async (id: string) => {
     setOpenMenuId(null);
@@ -801,18 +858,20 @@ export default function FitCandidatesPage() {
           <p className="text-text-secondary mt-1 ml-12">Candidates who are marked as Medically Fit</p>
         </div>
 
-        {/* Counter */}
+        {/* Total Fit Candidates Counter */}
         {!isLoading && (
-          <div className="flex items-center gap-2 px-4 py-2 bg-primary-50 rounded-xl border border-primary-100 self-start md:self-auto">
-            <span className="text-2xl font-black text-primary leading-none">{filtered.length}</span>
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-primary/70 leading-none mb-0.5">Showing</span>
-              <span className="text-xs font-semibold text-primary leading-none">Fit Candidates</span>
+          <div className="flex items-center gap-3 px-4 py-2.5 bg-primary-50 rounded-xl border border-primary-100 self-start md:self-auto">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl font-black text-primary leading-none">{fitCandidates.length}</span>
+              <div className="flex flex-col">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-primary/70 leading-none mb-0.5">Total</span>
+                <span className="text-xs font-semibold text-primary leading-none">Fit Candidates</span>
+              </div>
             </div>
             {filtered.length !== fitCandidates.length && (
-              <div className="ml-3 pl-3 border-l border-emerald-200">
-                <span className="text-[10px] font-bold text-primary/60 uppercase tracking-wider">Total Fit</span>
-                <p className="text-sm font-black text-primary/80 leading-none">{fitCandidates.length}</p>
+              <div className="pl-3 border-l border-primary-200 flex items-center gap-1.5">
+                <span className="text-lg font-black text-primary/80 leading-none">{filtered.length}</span>
+                <span className="text-[10px] font-bold text-primary/70 uppercase tracking-wider">Showing</span>
               </div>
             )}
           </div>
@@ -857,17 +916,29 @@ export default function FitCandidatesPage() {
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-border pt-4">
-          <div className="flex w-full sm:w-auto items-center gap-3">
+        <div className="flex flex-col lg:flex-row gap-3 items-center justify-between border-t border-border pt-4">
+          <div className="flex flex-wrap w-full lg:w-auto items-center gap-3">
             <div className="w-full sm:w-44">
               <Select
-                placeholder="All Religion"
-                value={languageFilter}
-                onChange={setLanguageFilter}
+                placeholder="All Religions"
+                value={religionFilter}
+                onChange={setReligionFilter}
                 options={[
                   { value: '', label: 'All Religions' },
                   { value: 'muslim', label: 'Muslim' },
                   { value: 'non-muslim', label: 'Non-Muslim' }
+                ]}
+              />
+            </div>
+            <div className="w-full sm:w-44">
+              <Select
+                placeholder="All Experience"
+                value={experienceFilter}
+                onChange={setExperienceFilter}
+                options={[
+                  { value: '', label: 'All Experience' },
+                  { value: 'experienced', label: 'Experienced' },
+                  { value: 'new', label: 'New / No Experience' }
                 ]}
               />
             </div>
@@ -883,12 +954,21 @@ export default function FitCandidatesPage() {
                 ]}
               />
             </div>
+            <div className="w-full sm:w-48">
+              <Select
+                placeholder="All Countries"
+                value={countryFilter}
+                onChange={setCountryFilter}
+                options={countryOptions}
+                searchable={true}
+              />
+            </div>
           </div>
 
-          {(searchQuery || languageFilter || flaggedFilter !== 'unflagged' || agencyFilter !== 'all') && (
+          {(searchQuery || religionFilter || experienceFilter || flaggedFilter !== 'unflagged' || countryFilter || agencyFilter !== 'all') && (
             <button
-              onClick={() => { setSearchQuery(''); setLanguageFilter(''); setFlaggedFilter('unflagged'); setAgencyFilter('all'); }}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-red-50 transition-colors flex items-center justify-center gap-2 border border-red-200 cursor-pointer"
+              onClick={() => { setSearchQuery(''); setReligionFilter(''); setExperienceFilter(''); setFlaggedFilter('unflagged'); setCountryFilter(''); setAgencyFilter('all'); }}
+              className="w-full lg:w-auto px-4 py-2.5 rounded-xl text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-red-50 transition-colors flex items-center justify-center gap-2 border border-red-200 cursor-pointer shrink-0"
             >
               <Trash2 size={12} /> Clear All Filters
             </button>

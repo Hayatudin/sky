@@ -298,6 +298,7 @@ export default function CandidatesPage() {
         ...c,
         personalInfo: { ...c.personalInfo, medicalStatus: newStatus as any }
       } : c));
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update medical status'); 
@@ -744,7 +745,7 @@ export default function CandidatesPage() {
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <select
-                          value={candidate.personalInfo.medicalStatus || 'Pending'}
+                          value={candidate.personalInfo?.medicalStatus || 'Pending'}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => updateMedicalStatus(candidate.id, e.target.value)}
                           className={cn(
