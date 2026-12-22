@@ -8,18 +8,55 @@ import {
   FolderOpen, FileText, ChevronRight, ArrowLeft, Download,
   RefreshCw, Trash2, MoreVertical, LayoutTemplate, X, Check, AlertTriangle,
   FileDown, Image as ImageIcon, ChevronDown, PackageOpen, Flag, Eye, Search, Lock,
-  Loader2
+  Loader2, ArrowRightLeft, Video
 } from 'lucide-react';
-import { cn, getFileUrl } from '@/lib/utils';
+import { cn, getFileUrl, hasWorkExperience } from '@/lib/utils';
 import { api } from '@/lib/api';
 import Button from '@/components/ui/Button';
 import { CV_TEMPLATES, getTemplatesForAgency, getUserMajorAgency, DEFAULT_CV_TEMPLATE_ID, getTemplateComponent, normalizeTemplateId, getTemplateName } from '@/lib/cv-templates';
 import { clearCandidatesCache } from '@/hooks/useCandidates';
 import { makeSafeCandidate } from '@/components/cv/CVTemplateRenderer';
+import { getCleanNationality } from '@/components/cv/cvHelpers';
 import CVPreviewModal from '@/components/cv/CVPreviewModal';
 import DownloadOptionModal from '@/components/cv/DownloadOptionModal';
-import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName, getSingleCvFileName } from '@/lib/cv-download';
+import { downloadCvAndVideo, fetchCandidateVideoBlob, getBulkCvFileName, getSingleCvFileName, isYouTubeUrl } from '@/lib/cv-download';
 import { useSession } from '@/lib/auth-client';
+
+function getYouTubeEmbedUrl(url: string): string {
+  if (!url) return '';
+  const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|shorts\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+  const match = url.match(regExp);
+  if (match && match[2] && match[2].length === 11) {
+    return `https://www.youtube.com/embed/${match[2]}?autoplay=1`;
+  }
+  if (url.includes('youtube.com/embed/')) return url;
+  return url;
+}
+
+function getCandidateAge(dateOfBirthStr: string | null | undefined): number | null {
+  if (!dateOfBirthStr) return null;
+  const dob = new Date(dateOfBirthStr);
+  if (isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+}
+
+function resolveCandidateVideoUrl(candidate: any): string | null {
+  if (!candidate) return null;
+  const sources = [candidate.videoUrl, candidate.Youtube_URL, candidate.quickVideoUrl];
+  for (const raw of sources) {
+    if (!raw || typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null' || trimmed === 'undefined') continue;
+    return trimmed;
+  }
+  return null;
+}
 
 // ── Action Dropdown — portal with fixed positioning so it escapes overflow:hidden ──
 function ActionMenu({
@@ -308,14 +345,18 @@ function GeneratedCVsContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [religionFilter, setReligionFilter] = useState<string>('');
+  const [experienceFilter, setExperienceFilter] = useState<'all' | 'experienced' | 'first-timer'>('all');
   const [maritalFilter, setMaritalFilter] = useState<'all' | 'single' | 'married'>('all');
   const [childrenFilter, setChildrenFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [flagFilter, setFlagFilter] = useState<'all' | 'flagged' | 'unflagged'>('all');
   const [minAgeFilter, setMinAgeFilter] = useState<string>('');
   const [maxAgeFilter, setMaxAgeFilter] = useState<string>('');
+  const [sortOrder, setSortOrder] = useState<'new' | 'old'>('new');
   const [downloadAllOpen, setDownloadAllOpen] = useState(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [previewCv, setPreviewCv] = useState<any | null>(null);
+  const [previewFullImageUrl, setPreviewFullImageUrl] = useState<string | null>(null);
+  const [playVideoUrl, setPlayVideoUrl] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [cvStatusFilter, setCvStatusFilter] = useState<'cv-available' | 'cv-downloaded'>('cv-available');
 
@@ -487,36 +528,26 @@ function GeneratedCVsContent() {
     }
   };
 
-  // ── Change Template ────────────────────────────────────────────────────────
-  // Drag selection
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragAction, setDragAction] = useState<'select' | 'deselect' | null>(null);
+  // Toggle per-card selection (keep card text freely selectable)
+  const toggleCardSelection = (cvId: string) => {
+    setSelectedCVIds(prev => {
+      const next = new Set(prev);
+      if (next.has(cvId)) next.delete(cvId);
+      else next.add(cvId);
+      return next;
+    });
+  };
 
   useEffect(() => {
-    const handleMouseUp = () => { setIsDragging(false); setDragAction(null); };
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => window.removeEventListener('mouseup', handleMouseUp);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewFullImageUrl(null);
+        setPlayVideoUrl(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  const handleCardMouseDown = (cvId: string, currentSelected: boolean) => {
-    setIsDragging(true);
-    const action = currentSelected ? 'deselect' : 'select';
-    setDragAction(action);
-    setSelectedCVIds(prev => {
-      const next = new Set(prev);
-      if (action === 'select') next.add(cvId); else next.delete(cvId);
-      return next;
-    });
-  };
-
-  const handleCardMouseEnter = (cvId: string) => {
-    if (!isDragging || !dragAction) return;
-    setSelectedCVIds(prev => {
-      const next = new Set(prev);
-      if (dragAction === 'select') next.add(cvId); else next.delete(cvId);
-      return next;
-    });
-  };
 
   const handleConfirmChange = async (newTemplateId: string) => {
     if (!changeTarget) return;
@@ -912,6 +943,12 @@ function GeneratedCVsContent() {
       if (religionFilter === 'non-muslim' && (rel === 'muslim' || rel === '')) return false;
     }
 
+    if (experienceFilter !== 'all') {
+      const experienced = hasWorkExperience(cv.candidate);
+      if (experienceFilter === 'experienced' && !experienced) return false;
+      if (experienceFilter === 'first-timer' && experienced) return false;
+    }
+
     const marital = (cv.candidate?.personalInfo?.maritalStatus || cv.candidate?.maritalStatus || '').toString().toLowerCase().trim();
     const numKids = Number(cv.candidate?.personalInfo?.numberOfChildren ?? cv.candidate?.numberOfChildren ?? 0);
 
@@ -932,8 +969,8 @@ function GeneratedCVsContent() {
     const min = minAgeFilter ? parseInt(minAgeFilter) : null;
     const max = maxAgeFilter ? parseInt(maxAgeFilter) : null;
     if (min !== null || max !== null) {
-      if (!cv.candidate?.passportData?.dateOfBirth) return false;
-      const age = new Date().getFullYear() - new Date(cv.candidate.passportData.dateOfBirth).getFullYear();
+      const age = getCandidateAge(cv.candidate?.passportData?.dateOfBirth);
+      if (age === null) return false;
       if (min !== null && age < min) return false;
       if (max !== null && age > max) return false;
     }
@@ -941,6 +978,10 @@ function GeneratedCVsContent() {
     if (searchQuery && !cvMatchesSearch(cv, searchQuery)) return false;
 
     return true;
+  }).sort((a, b) => {
+    const tA = new Date(a.createdAt).getTime();
+    const tB = new Date(b.createdAt).getTime();
+    return sortOrder === 'new' ? tB - tA : tA - tB;
   });
 
   const allSelected = activeCVs.length > 0 && activeCVs.every(cv => selectedCVIds.has(cv.id));
@@ -1222,16 +1263,45 @@ function GeneratedCVsContent() {
           );
         })}
       </div>
-      <div className="space-y-6">
-        {/* Breadcrumb + Actions */}
+      <div className="space-y-5">
+        {/* Top Header Row */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <button onClick={() => { setSelectedFolder(null); setReligionFilter(''); setMaritalFilter('all'); setChildrenFilter('all'); setFlagFilter('all'); setSearchQuery(''); }} className="p-2 rounded-lg hover:bg-surface border border-border transition-colors text-text-secondary hover:text-text-primary">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <button
+              onClick={() => {
+                setSelectedFolder(null);
+                setReligionFilter('');
+                setExperienceFilter('all');
+                setMaritalFilter('all');
+                setChildrenFilter('all');
+                setFlagFilter('all');
+                setMinAgeFilter('');
+                setMaxAgeFilter('');
+                setSearchQuery('');
+              }}
+              className="p-2 rounded-lg hover:bg-surface border border-border transition-colors text-text-secondary hover:text-text-primary cursor-pointer"
+            >
               <ArrowLeft size={18} />
             </button>
+
             <div>
               <div className="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5">
-                <span className="hover:text-primary cursor-pointer" onClick={() => { setSelectedFolder(null); setReligionFilter(''); setMaritalFilter('all'); setChildrenFilter('all'); setFlagFilter('all'); }}>Folders</span>
+                <span
+                  className="hover:text-primary cursor-pointer"
+                  onClick={() => {
+                    setSelectedFolder(null);
+                    setReligionFilter('');
+                    setExperienceFilter('all');
+                    setMaritalFilter('all');
+                    setChildrenFilter('all');
+                    setFlagFilter('all');
+                    setMinAgeFilter('');
+                    setMaxAgeFilter('');
+                    setSearchQuery('');
+                  }}
+                >
+                  Folders
+                </span>
                 <ChevronRight size={12} />
                 <span className="text-text-primary font-medium">{activeTemplate.name}</span>
               </div>
@@ -1244,14 +1314,14 @@ function GeneratedCVsContent() {
             </div>
 
             {/* CV Status Filter Tabs */}
-            <div className="bg-gray-100 p-1.5 rounded-2xl flex items-center gap-1 shadow-inner ml-2">
+            <div className="bg-gray-100 p-1 rounded-2xl flex items-center gap-1 shadow-inner ml-1">
               <button
                 type="button"
                 onClick={() => setCvStatusFilter('cv-available')}
                 className={cn(
-                  "px-4 py-2.5 rounded-xl text-xs font-black transition-all uppercase tracking-widest cursor-pointer",
+                  "px-4 py-2 rounded-xl text-[11px] font-black transition-all uppercase tracking-widest cursor-pointer",
                   cvStatusFilter === 'cv-available'
-                    ? "bg-white text-text-primary shadow-md"
+                    ? "bg-white text-text-primary shadow-sm"
                     : "text-text-tertiary hover:bg-white/50"
                 )}
               >
@@ -1261,77 +1331,142 @@ function GeneratedCVsContent() {
                 type="button"
                 onClick={() => setCvStatusFilter('cv-downloaded')}
                 className={cn(
-                  "px-4 py-2.5 rounded-xl text-xs font-black transition-all uppercase tracking-widest cursor-pointer",
+                  "px-4 py-2 rounded-xl text-[11px] font-black transition-all uppercase tracking-widest cursor-pointer",
                   cvStatusFilter === 'cv-downloaded'
-                    ? "bg-white text-text-primary shadow-md"
+                    ? "bg-white text-text-primary shadow-sm"
                     : "text-text-tertiary hover:bg-white/50"
                 )}
               >
                 CV Downloaded
               </button>
             </div>
+
+            {/* Sort Toggle (New | Old) */}
+            <div className="bg-surface border border-border p-1 rounded-xl flex items-center gap-1 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setSortOrder('new')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                  sortOrder === 'new'
+                    ? 'bg-primary text-white shadow-xs'
+                    : 'text-text-secondary hover:bg-gray-100'
+                )}
+              >
+                New
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortOrder('old')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                  sortOrder === 'old'
+                    ? 'bg-primary text-white shadow-xs'
+                    : 'text-text-secondary hover:bg-gray-100'
+                )}
+              >
+                Old
+              </button>
+            </div>
           </div>
 
-          {/* Right side: Religion filter + Download All */}
-          <div className="flex items-center gap-3">
-            {/* Bulk action bar */}
-            {someSelected && (
-              <div className="flex items-center gap-2 bg-primary/5 border border-primary/20 rounded-xl px-3 py-2">
-                <span className="text-sm font-semibold text-primary">{selectedCVIds.size} selected</span>
-                <button
-                  onClick={() => setBulkChangeOpen(true)}
-                  disabled={actionLoading || isBackupFolder}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary/90 transition-colors disabled:opacity-50"
-                >
-                  <LayoutTemplate size={13} /> Change Template
-                </button>
-
-                {cvStatusFilter === 'cv-downloaded' && (
-                  <button
-                    onClick={handleBulkMarkAsCvAvailable}
-                    disabled={actionLoading || isBackupFolder}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary-dark transition-colors disabled:opacity-50 font-semibold"
-                  >
-                    <Check size={13} /> Mark as CV Available
-                  </button>
+          {/* Right side: Download All */}
+          <div className="flex items-center gap-3 self-start lg:self-auto">
+            <div className="relative">
+              <button
+                onClick={() => setDownloadAllOpen(p => !p)}
+                disabled={activeCVs.length === 0 || isDownloadingAll}
+                className={cn(
+                  'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all border cursor-pointer',
+                  activeCVs.length > 0
+                    ? 'bg-primary text-white border-primary hover:bg-primary/90 shadow-md shadow-primary/20'
+                    : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
                 )}
-                <button
-                  onClick={() => setSelectedCVIds(new Set())}
-                  className="p-1 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface transition-colors"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            )}
-            {/* Search Input */}
-            <div className="w-56 relative">
-              <input
-                type="text"
-                placeholder="Search candidates..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-              />
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={14} />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary p-0.5 rounded-lg hover:bg-surface-hover transition-all"
-                >
-                  <X size={12} />
-                </button>
+              >
+                {isDownloadingAll ? (
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <PackageOpen size={16} />
+                )}
+                {isDownloadingAll
+                  ? 'Creating ZIP...'
+                  : selectedCVIds.size > 0
+                    ? `Download Selected (${selectedCVIds.size})`
+                    : `Download All (${activeCVs.length})`
+                }
+                <ChevronDown size={14} className={cn('transition-transform', downloadAllOpen && 'rotate-180')} />
+              </button>
+              {downloadAllOpen && (
+                <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-border rounded-xl shadow-2xl overflow-hidden z-50">
+                  <button
+                    onClick={() => requestBulkDownload('pdf')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <FileDown size={14} className="text-red-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as PDF' : 'All as PDF'}
+                  </button>
+                  <button
+                    onClick={() => requestBulkDownload('jpg')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap cursor-pointer"
+                  >
+                    <ImageIcon size={14} className="text-emerald-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as JPG' : 'All as JPG'}
+                  </button>
+                  <button
+                    onClick={() => requestBulkDownload('doc')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap cursor-pointer"
+                  >
+                    <FileText size={14} className="text-blue-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as DOCX' : 'All as DOCX'}
+                  </button>
+                </div>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Filter Bar Box */}
+        <div className="bg-surface border border-border/80 rounded-2xl p-4 shadow-xs space-y-3">
+          <div className="w-full sm:w-72 relative">
+            <input
+              type="text"
+              placeholder="Search candidates..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+            />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" size={14} />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-primary p-0.5 rounded-lg hover:bg-surface-hover transition-all cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
             {/* Religion Filter */}
             <div className="w-36">
               <select
                 value={religionFilter}
                 onChange={e => setReligionFilter(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
               >
                 <option value="">All Religions</option>
                 <option value="muslim">Muslim</option>
                 <option value="non-muslim">Non-Muslim</option>
+              </select>
+            </div>
+
+            {/* Experience Filter */}
+            <div className="w-40">
+              <select
+                value={experienceFilter}
+                onChange={e => setExperienceFilter(e.target.value as 'all' | 'experienced' | 'first-timer')}
+                className="w-full px-3 py-2 rounded-xl border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
+              >
+                <option value="all">All Experience</option>
+                <option value="experienced">Experienced</option>
+                <option value="first-timer">First-Timer</option>
               </select>
             </div>
 
@@ -1346,7 +1481,7 @@ function GeneratedCVsContent() {
                     setChildrenFilter('all');
                   }
                 }}
-                className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer font-medium"
+                className="w-full px-3 py-2 rounded-xl border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer font-medium"
               >
                 <option value="all">Marital Status</option>
                 <option value="single">Single</option>
@@ -1364,7 +1499,7 @@ function GeneratedCVsContent() {
                 >
                   <option value="all">Children Filter</option>
                   <option value="yes">Have children</option>
-                  <option value="no">Don't have children</option>
+                  <option value="no">Don&apos;t have children</option>
                 </select>
               </div>
             )}
@@ -1374,7 +1509,7 @@ function GeneratedCVsContent() {
               <select
                 value={flagFilter}
                 onChange={e => setFlagFilter(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
               >
                 <option value="all">All Status</option>
                 <option value="flagged">Flagged Only</option>
@@ -1385,7 +1520,7 @@ function GeneratedCVsContent() {
             {/* Age Filter */}
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-text-secondary">Age:</span>
-              <div className="flex items-center gap-1 w-32 bg-surface border border-border rounded-xl px-2">
+              <div className="flex items-center gap-1 w-32 bg-white border border-border rounded-xl px-2">
                 <input
                   type="number"
                   placeholder="Min"
@@ -1403,55 +1538,6 @@ function GeneratedCVsContent() {
                 />
               </div>
             </div>
-
-            {/* Download */}
-            <div className="relative">
-              <button
-                onClick={() => setDownloadAllOpen(p => !p)}
-                disabled={activeCVs.length === 0 || isDownloadingAll}
-                className={cn(
-                  'flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all border',
-                  activeCVs.length > 0
-                    ? 'bg-primary text-white border-primary hover:bg-primary/90 shadow-md shadow-primary/20'
-                    : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
-                )}
-              >
-                {isDownloadingAll ? (
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <PackageOpen size={16} />
-                )}
-                {isDownloadingAll 
-                  ? 'Creating ZIP...' 
-                  : selectedCVIds.size > 0 
-                    ? `Download Selected (${selectedCVIds.size})` 
-                    : `Download All (${activeCVs.length})`
-                }
-                <ChevronDown size={14} className={cn('transition-transform', downloadAllOpen && 'rotate-180')} />
-              </button>
-              {downloadAllOpen && (
-                <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-border rounded-xl shadow-2xl overflow-hidden z-50">
-                  <button
-                    onClick={() => requestBulkDownload('pdf')}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors whitespace-nowrap"
-                  >
-                    <FileDown size={14} className="text-red-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as PDF' : 'All as PDF'}
-                  </button>
-                  <button
-                    onClick={() => requestBulkDownload('jpg')}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
-                  >
-                    <ImageIcon size={14} className="text-emerald-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as JPG' : 'All as JPG'}
-                  </button>
-                  <button
-                    onClick={() => requestBulkDownload('doc')}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-text-primary hover:bg-surface transition-colors border-t border-border whitespace-nowrap"
-                  >
-                    <FileText size={14} className="text-blue-500 shrink-0" /> {selectedCVIds.size > 0 ? 'Selected as DOCX' : 'All as DOCX'}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
 
@@ -1460,10 +1546,10 @@ function GeneratedCVsContent() {
             <div className="w-16 h-16 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center mb-4">
               <FileText size={28} className="text-gray-300" />
             </div>
-            <h3 className="text-base font-semibold text-text-primary mb-1">{religionFilter ? 'No matching candidates' : 'This folder is empty'}</h3>
-            <p className="text-sm text-text-tertiary mb-6 max-w-xs">{religionFilter ? `No ${religionFilter} candidates found in ${activeTemplate.name}.` : isBackupFolder ? 'No locked candidates\' CVs found.' : `No CVs generated with ${activeTemplate.name} yet.`}</p>
-            {religionFilter ? (
-              <Button onClick={() => setReligionFilter('')}>Clear Filter</Button>
+            <h3 className="text-base font-semibold text-text-primary mb-1">{(religionFilter || experienceFilter !== 'all' || searchQuery) ? 'No matching candidates' : 'This folder is empty'}</h3>
+            <p className="text-sm text-text-tertiary mb-6 max-w-xs">{(religionFilter || experienceFilter !== 'all' || searchQuery) ? `No matching candidates found in ${activeTemplate.name}.` : isBackupFolder ? 'No locked candidates\' CVs found.' : `No CVs generated with ${activeTemplate.name} yet.`}</p>
+            {(religionFilter || experienceFilter !== 'all' || searchQuery) ? (
+              <Button onClick={() => { setReligionFilter(''); setExperienceFilter('all'); setMaritalFilter('all'); setChildrenFilter('all'); setFlagFilter('all'); setMinAgeFilter(''); setMaxAgeFilter(''); setSearchQuery(''); }}>Clear Filters</Button>
             ) : isBackupFolder ? (
               <p className="text-xs text-text-tertiary">All candidate folders are operating normally.</p>
             ) : (
@@ -1472,169 +1558,284 @@ function GeneratedCVsContent() {
           </div>
         ) : (
           <>
-            {/* Select All row */}
-            <div className="flex items-center gap-3 pb-2">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={() => {
-                    if (allSelected) {
-                      setSelectedCVIds(prev => {
-                        const next = new Set(prev);
-                        activeCVs.forEach(cv => next.delete(cv.id));
-                        return next;
-                      });
-                    } else {
-                      setSelectedCVIds(prev => {
-                        const next = new Set(prev);
-                        activeCVs.forEach(cv => next.add(cv.id));
-                        return next;
-                      });
-                    }
-                  }}
-                  className="w-4 h-4 accent-primary rounded cursor-pointer"
-                />
-                <span className="text-sm font-medium text-text-secondary">
-                  {allSelected ? 'Deselect All' : 'Select All'}
-                </span>
-              </label>
-              {someSelected && (
-                <span className="text-xs text-primary font-semibold bg-primary/10 px-2 py-0.5 rounded-full">
-                  {selectedCVIds.size} of {activeCVs.length} selected
-                </span>
-              )}
-            </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {activeCVs.map(cv => {
-              const isSelected = selectedCVIds.has(cv.id);
-              const CardTemplate = (agencyTemplates.find(t => t.id === cv.templateId) || CV_TEMPLATES.find(t => t.id === cv.templateId))?.component || getTemplateComponent();
-              const isLocked = cv.candidate?.isLocked || cv.candidate?.broker?.isLocked;
-              const safeCandidate = cv.candidate ? makeSafeCandidate(cv.candidate) : null;
-              return (
-              <div 
-                key={cv.id} 
-                className={`bg-surface border rounded-[1.5rem] shadow-[0_4px_20px_rgb(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] overflow-hidden transition-all flex flex-col select-none ${
-                  isSelected 
-                    ? 'border-primary ring-2 ring-primary/20' 
-                    : isLocked 
-                      ? 'border-red-200/60 hover:border-red-300 bg-red-50/5' 
-                      : 'border-border/50'
-                }`}
-                onMouseDown={() => handleCardMouseDown(cv.id, isSelected)}
-                onMouseEnter={() => handleCardMouseEnter(cv.id)}
-              >
-                {/* Live Preview */}
-                <div
-                  className="relative h-56 bg-gray-100 overflow-hidden cursor-pointer group border-b border-border"
-                  onClick={() => { setPreviewCv(cv); }}
-                >
-                  {/* Scaled live template render */}
-                  <div className="origin-top-left scale-[0.22] w-[800px] absolute top-0 left-0 pointer-events-none">
-                    {safeCandidate && (
-                      <CardTemplate
-                        candidate={safeCandidate}
-                        facePhoto={getFileUrl(cv.facePhotoUrl || cv.candidate?.facePhotoUrl || cv.candidate?.passportImageUrl)}
-                        fullBodyPhoto={getFileUrl(cv.fullBodyPhotoUrl || cv.candidate?.fullBodyPhotoUrl)}
-                      />
-                    )}
-                  </div>
-                  {/* Hover overlay */}
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-all flex items-center justify-center">
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity bg-white text-gray-900 rounded-xl px-4 py-2 flex items-center gap-2 shadow-lg font-medium text-sm">
-                      <Eye size={15} /> Preview
-                    </div>
-                  </div>
-                </div>
+            {/* Select All & Bulk Actions Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={() => {
+                      if (allSelected) {
+                        setSelectedCVIds(prev => {
+                          const next = new Set(prev);
+                          activeCVs.forEach(cv => next.delete(cv.id));
+                          return next;
+                        });
+                      } else {
+                        setSelectedCVIds(prev => {
+                          const next = new Set(prev);
+                          activeCVs.forEach(cv => next.add(cv.id));
+                          return next;
+                        });
+                      }
+                    }}
+                    className="w-4 h-4 accent-primary rounded cursor-pointer"
+                  />
+                  <span className="text-sm font-medium text-text-secondary">
+                    {allSelected ? 'Deselect All' : 'Select All'}
+                  </span>
+                </label>
 
-                {/* Card Body */}
-                <div className="p-4 flex-1 flex flex-col">
-                  {/* Per-card checkbox */}
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 cursor-pointer">
+                {someSelected && (
+                  <div className="flex flex-wrap items-center gap-2 bg-primary/5 border border-primary/20 rounded-xl px-3 py-1.5">
+                    <span className="text-xs text-primary font-bold">
+                      {selectedCVIds.size} of {activeCVs.length} selected
+                    </span>
+                    <button
+                      onClick={() => setBulkChangeOpen(true)}
+                      disabled={actionLoading || isBackupFolder}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <LayoutTemplate size={12} /> Change Template
+                    </button>
+                    {cvStatusFilter === 'cv-downloaded' && (
+                      <button
+                        onClick={handleBulkMarkAsCvAvailable}
+                        disabled={actionLoading || isBackupFolder}
+                        className="flex items-center gap-1.5 px-3 py-1 bg-primary text-white rounded-lg text-xs font-bold hover:bg-primary-dark transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        <Check size={12} /> Mark as CV Available
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedCVIds(new Set())}
+                      className="p-1 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+                      title="Clear selection"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              {activeCVs.map(cv => {
+                const isSelected = selectedCVIds.has(cv.id);
+                const isLocked = cv.candidate?.isLocked || cv.candidate?.broker?.isLocked;
+                const cand = cv.candidate || {};
+                const fullName = `${cand.passportData?.givenNames || ''} ${cand.passportData?.surname || ''}`.trim() || 'Unknown Candidate';
+                const passportNo = cand.passportData?.passportNumber || '—';
+                const job = cand.personalInfo?.job || 'HOUSE MAID';
+                const nationality = getCleanNationality(cand) || cand.passportData?.nationality || '—';
+                const experienceLabel = hasWorkExperience(cand) ? 'Experienced' : 'First-Timer (جديد)';
+                const rawReligion = (cand.personalInfo?.religion || '').trim();
+                const religionLabel = rawReligion
+                  ? rawReligion.toLowerCase() === 'non-muslim' || rawReligion.toLowerCase() === 'non muslim'
+                    ? 'Non muslim'
+                    : rawReligion.charAt(0).toUpperCase() + rawReligion.slice(1)
+                  : '—';
+                const cityLabel = cand.personalInfo?.city || cand.passportData?.placeOfIssue || '—';
+                const age = getCandidateAge(cand.passportData?.dateOfBirth);
+
+                const faceImgUrl = getFileUrl(cv.facePhotoUrl || cand.facePhotoUrl || cand.passportImageUrl || '');
+                const fullImgRaw = cv.fullBodyPhotoUrl || cand.fullBodyPhotoUrl || cv.facePhotoUrl || cand.facePhotoUrl || cand.passportImageUrl || '';
+                const fullImgUrl = getFileUrl(fullImgRaw);
+                const rawVideoUrl = resolveCandidateVideoUrl(cand);
+
+                return (
+                  <div
+                    key={cv.id}
+                    className={cn(
+                      'bg-white border rounded-[1.25rem] p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)] hover:shadow-[0_6px_24px_rgba(0,0,0,0.07)] transition-all flex flex-col gap-3',
+                      isSelected
+                        ? 'border-primary ring-2 ring-primary/20'
+                        : isLocked
+                          ? 'border-red-300 bg-red-50/10'
+                          : 'border-[#e2315a]/80'
+                    )}
+                  >
+                    {/* Top Row: Checkbox & Age Pill */}
+                    <div className="flex items-center justify-between gap-2">
                       <input
                         type="checkbox"
                         checked={isSelected}
-                        readOnly
-                        className="w-4 h-4 accent-primary rounded cursor-pointer pointer-events-none"
+                        onChange={() => toggleCardSelection(cv.id)}
+                        aria-label={`Select ${fullName}`}
+                        className="w-4 h-4 accent-primary rounded cursor-pointer"
                       />
-                    </label>
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-text-primary truncate flex items-center gap-1.5">
-                          {cv.candidate.passportData?.givenNames} {cv.candidate.passportData?.surname}
-                          {cv.candidate.isFlagged && <Flag size={14} className="text-red-500 fill-red-500 shrink-0" />}
-                        </p>
-                        <p className="text-xs text-text-tertiary">{cv.candidate.passportData?.passportNumber}</p>
+                      <span className="bg-white border border-[#e2315a]/80 text-[#b81d45] text-[11px] font-bold px-2.5 py-0.5 rounded-md select-text">
+                        {age !== null ? `${age} Years` : '—'}
+                      </span>
+                    </div>
+
+                    {/* Photo & Full Image Button */}
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-16 h-16 rounded-full p-0.5 border-2 border-[#e2315a] overflow-hidden bg-slate-100 shrink-0">
+                        <img
+                          src={faceImgUrl}
+                          alt={fullName}
+                          className="w-full h-full object-cover rounded-full"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src =
+                              'https://placehold.co/150x150/f472b6/ffffff?text=' + encodeURIComponent((fullName.charAt(0) || 'C').toUpperCase());
+                          }}
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!fullImgRaw}
+                        onClick={() => fullImgUrl && setPreviewFullImageUrl(fullImgUrl)}
+                        className="flex items-center gap-1.5 bg-[#d61f4d] hover:bg-[#be123c] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
+                        title={fullImgRaw ? 'View full image' : 'No image available'}
+                      >
+                        <ImageIcon size={13} className="shrink-0" />
+                        Full image
+                      </button>
+                    </div>
+
+                    {/* Name + Move Button + Action Menu */}
+                    <div className="flex items-start justify-between gap-2 pt-0.5">
+                      <h3 className="font-black text-[#1e293b] text-[13.5px] uppercase leading-snug tracking-tight flex items-center gap-1.5 min-w-0 break-words select-text cursor-text">
+                        <span className="select-text">{fullName}</span>
+                        {cand.isFlagged && <Flag size={13} className="text-red-500 fill-red-500 shrink-0" />}
+                      </h3>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isLocked ? (
+                          <div
+                            className="p-1.5 text-red-500 bg-red-50 rounded-lg border border-red-100"
+                            title={cand.isLocked ? 'Candidate is locked. No actions allowed.' : `Broker "${cand.broker?.name}" is locked. No actions allowed.`}
+                          >
+                            <Lock size={14} />
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setChangeTarget(cv)}
+                              className="flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold transition-colors cursor-pointer"
+                              title="Move to another template"
+                            >
+                              <ArrowRightLeft size={12} />
+                              Move
+                            </button>
+                            <ActionMenu
+                              cvId={cv.id}
+                              currentTemplateId={cv.templateId}
+                              onDelete={() => setDeleteTarget(cv)}
+                              onChangeTemplate={() => setChangeTarget(cv)}
+                              isFlagged={cand.isFlagged || false}
+                              onToggleFlag={() => toggleFlag(cv.id, cv.candidateId, cand.isFlagged || false)}
+                              cvDownloaded={cand.cvDownloaded}
+                              onMarkAsCvAvailable={() => markAsCvAvailable(cv.candidateId)}
+                            />
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    {isLocked ? (
-                      <div className="p-1.5 text-red-500 bg-red-50 rounded-lg shrink-0 border border-red-100" title={cv.candidate.isLocked ? "Candidate is locked. No actions allowed." : `Broker "${cv.candidate.broker?.name}" is locked. No actions allowed.`}>
-                        <Lock size={14} />
+                    {/* Selectable Candidate Details (2 Columns) */}
+                    <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-[11.5px] text-slate-600 select-text cursor-text">
+                      <div className="truncate select-text" title={passportNo}>
+                        <span className="text-slate-400">Passport No : </span>
+                        <span className="font-bold text-slate-900 select-text">{passportNo}</span>
                       </div>
-                    ) : (
-                      <ActionMenu
-                        cvId={cv.id}
-                        currentTemplateId={cv.templateId}
-                        onDelete={() => setDeleteTarget(cv)}
-                        onChangeTemplate={() => setChangeTarget(cv)}
-                        isFlagged={cv.candidate.isFlagged || false}
-                        onToggleFlag={() => toggleFlag(cv.id, cv.candidateId, cv.candidate.isFlagged || false)}
-                        cvDownloaded={cv.candidate?.cvDownloaded}
-                        onMarkAsCvAvailable={() => markAsCvAvailable(cv.candidateId)}
-                      />
-                    )}
-                  </div>
+                      <div className="truncate select-text" title={job}>
+                        <span className="text-slate-400">Job : </span>
+                        <span className="font-bold text-slate-900 uppercase select-text">{job}</span>
+                      </div>
+                      <div className="truncate select-text" title={nationality}>
+                        <span className="text-slate-400">Nationality : </span>
+                        <span className="font-bold text-slate-900 uppercase select-text">{nationality}</span>
+                      </div>
+                      <div className="truncate select-text" title={experienceLabel}>
+                        <span className="text-slate-400">Experience : </span>
+                        <span className="font-bold text-slate-900 select-text">{experienceLabel}</span>
+                      </div>
+                      <div className="truncate select-text" title={religionLabel}>
+                        <span className="text-slate-400">Religion : </span>
+                        <span className="font-bold text-slate-900 select-text">{religionLabel}</span>
+                      </div>
+                      <div className="truncate select-text" title={cityLabel}>
+                        <span className="text-slate-400">City : </span>
+                        <span className="font-bold text-slate-900 uppercase select-text">{cityLabel}</span>
+                      </div>
+                    </div>
 
-                  <div className="mt-auto pt-3 border-t border-dashed border-border flex items-center justify-between">
-                    <span className="text-xs text-text-tertiary">
-                      {new Date(cv.createdAt).toLocaleDateString()}
-                    </span>
-                    {/* Format Picker */}
-                    {cv.candidate?.personalInfo?.medicalStatus?.toLowerCase() === 'fit' ? (
-                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100 uppercase tracking-wider">
-                        Medical: Fit
+                    {/* Preview CV & Watch Video Buttons */}
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewCv(cv)}
+                        className="flex-1 bg-[#00A4EF] hover:bg-[#008bcb] text-white text-xs font-bold py-2 px-2.5 rounded-lg transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye size={14} />
+                        Preview CV
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!rawVideoUrl}
+                        onClick={() => rawVideoUrl && setPlayVideoUrl(rawVideoUrl)}
+                        className={cn(
+                          'flex-1 text-xs font-bold py-2 px-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5',
+                          rawVideoUrl
+                            ? 'bg-[#d61f4d] hover:bg-[#be123c] text-white shadow-xs cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        )}
+                        title={rawVideoUrl ? 'Watch candidate video' : 'No video uploaded'}
+                      >
+                        <Video size={14} />
+                        Watch Video
+                      </button>
+                    </div>
+
+                    {/* Card Footer */}
+                    <div className="mt-auto pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400 select-text">
+                        {new Date(cv.createdAt).toLocaleDateString()}
                       </span>
-                    ) : (
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'pdf'); }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          disabled={isDownloading}
-                          className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
-                          title="Download as PDF"
-                        >
-                          <FileDown size={12} /> PDF
-                        </button>
-                        <span className="text-border">|</span>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'jpg'); }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          disabled={isDownloading}
-                          className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
-                          title="Download as JPG"
-                        >
-                          <ImageIcon size={12} /> JPG
-                        </button>
-                        <span className="text-border">|</span>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'doc'); }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          disabled={isDownloading}
-                          className="text-xs font-medium text-primary flex items-center gap-1 hover:underline disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5"
-                          title="Download as DOCX"
-                        >
-                          <FileText size={12} /> DOCX
-                        </button>
-                      </div>
-                    )}
+                      {cand.personalInfo?.medicalStatus?.toLowerCase() === 'fit' ? (
+                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100 uppercase tracking-wider">
+                          Medical: Fit
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'pdf'); }}
+                            disabled={isDownloading}
+                            className="text-[11px] font-semibold text-slate-600 hover:text-primary flex items-center gap-1 disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5 transition-colors cursor-pointer"
+                            title="Download as PDF"
+                          >
+                            <FileDown size={12} /> PDF
+                          </button>
+                          <span className="text-border">|</span>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'jpg'); }}
+                            disabled={isDownloading}
+                            className="text-[11px] font-semibold text-slate-600 hover:text-primary flex items-center gap-1 disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5 transition-colors cursor-pointer"
+                            title="Download as JPG"
+                          >
+                            <ImageIcon size={12} /> JPG
+                          </button>
+                          <span className="text-border">|</span>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); requestSingleDownload(cv, 'doc'); }}
+                            disabled={isDownloading}
+                            className="text-[11px] font-semibold text-slate-600 hover:text-primary flex items-center gap-1 disabled:opacity-50 px-1.5 py-1 rounded hover:bg-primary/5 transition-colors cursor-pointer"
+                            title="Download as DOCX"
+                          >
+                            <FileText size={12} /> DOCX
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
           </>
         )}
 
@@ -1747,6 +1948,106 @@ function GeneratedCVsContent() {
           fullBodyPhotoUrl={previewCv.fullBodyPhotoUrl}
           onClose={() => setPreviewCv(null)}
         />
+      )}
+
+      {/* Watch Video Modal */}
+      {playVideoUrl && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setPlayVideoUrl(null)}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col animate-scale-in"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-gray-50/50">
+              <h3 className="font-extrabold text-text-primary text-sm flex items-center gap-2">
+                <Video size={18} className="text-rose-600" />
+                Watch Candidate Video
+              </h3>
+              <button
+                onClick={() => setPlayVideoUrl(null)}
+                className="text-text-tertiary hover:text-text-primary p-1.5 rounded-lg hover:bg-gray-100 font-bold transition-all text-sm cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 bg-slate-900 flex items-center justify-center aspect-video relative">
+              {isYouTubeUrl(playVideoUrl) ? (
+                <iframe
+                  src={getYouTubeEmbedUrl(playVideoUrl)}
+                  className="absolute inset-0 w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : (
+                <video
+                  src={getFileUrl(playVideoUrl.includes('/api/files/') ? playVideoUrl.replace('/api/files/', '/api/assets/') : playVideoUrl)}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-w-full max-h-full rounded-xl"
+                />
+              )}
+            </div>
+
+            <div className="p-4 border-t border-border bg-gray-50/50 flex justify-end">
+              <button
+                onClick={() => setPlayVideoUrl(null)}
+                className="px-5 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-xs font-bold text-gray-700 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Body Image Overlay Modal */}
+      {previewFullImageUrl && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setPreviewFullImageUrl(null)}
+        >
+          <div
+            className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col animate-scale-in"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-gray-50/50">
+              <h3 className="font-extrabold text-text-primary text-sm flex items-center gap-2">
+                <ImageIcon size={18} className="text-[#e2315a]" />
+                Candidate Full Image
+              </h3>
+              <button
+                onClick={() => setPreviewFullImageUrl(null)}
+                className="text-text-tertiary hover:text-text-primary p-1.5 rounded-lg hover:bg-gray-100 font-bold transition-all text-sm cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 bg-slate-50 flex items-center justify-center max-h-[70vh] overflow-y-auto relative">
+              <img
+                src={previewFullImageUrl}
+                alt="Full Candidate"
+                className="max-w-full max-h-[60vh] object-contain rounded-lg shadow-sm"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = 'https://placehold.co/300x450/f472b6/ffffff?text=Full+Photo+Unavailable';
+                }}
+              />
+            </div>
+
+            <div className="p-4 border-t border-border bg-gray-50/50 flex justify-end">
+              <button
+                onClick={() => setPreviewFullImageUrl(null)}
+                className="px-5 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-xs font-bold text-gray-700 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
