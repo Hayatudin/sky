@@ -15,7 +15,7 @@ import Select from '@/components/ui/Select';
 import { Candidate } from '@/types';
 
 import { useCandidates, clearCandidatesCache } from '@/hooks/useCandidates';
-import { cn, getFileUrl, hasWorkExperience } from '@/lib/utils';
+import { cn, getCalendarDayDiff, getFileUrl, hasWorkExperience } from '@/lib/utils';
 import { countries as presetCountries } from '@/data/mockData';
 import { getExperienceSummary } from '@/components/cv/cvHelpers';
 
@@ -336,7 +336,13 @@ export default function FitCandidatesPage() {
         body: JSON.stringify({ isFlagged: !current }),
       });
       if (!res.ok) throw new Error();
-      mutate(prev => prev.map(c => c.id === id ? { ...c, isFlagged: !current } : c));
+      const updated = await res.json().catch(() => null);
+      mutate(prev => prev.map(c => c.id === id ? {
+        ...c,
+        isFlagged: !current,
+        flaggedAt: updated?.flaggedAt !== undefined ? updated.flaggedAt : (!current ? new Date().toISOString() : null),
+      } : c));
+      clearCandidatesCache();
       showToast(!current ? 'Candidate Flagged' : 'Candidate Unflagged');
     } catch {
       showToast('Failed to update flag status', 'error');
@@ -1097,14 +1103,9 @@ export default function FitCandidatesPage() {
                       </td>
                       {flaggedFilter === 'flagged' && (() => {
                         const targetDate = c.flaggedAt ? new Date(c.flaggedAt) : null;
+                        const diffDays = getCalendarDayDiff(c.flaggedAt);
                         let daysAgoText = '-';
-                        if (targetDate) {
-                          const now = new Date();
-                          now.setHours(0, 0, 0, 0);
-                          const selected = new Date(targetDate);
-                          selected.setHours(0, 0, 0, 0);
-                          const diffTime = now.getTime() - selected.getTime();
-                          const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+                        if (diffDays !== null) {
                           if (diffDays <= 0) daysAgoText = 'Today';
                           else if (diffDays === 1) daysAgoText = '1 day ago';
                           else daysAgoText = `${diffDays} days ago`;

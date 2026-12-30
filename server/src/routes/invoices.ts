@@ -157,7 +157,11 @@ router.post('/', async (req: Request, res: Response) => {
     ]);
 
     const id = `inv_${Math.random().toString(36).substring(2, 11)}`;
-    const finalDeployedDate = deployedDate ? new Date(deployedDate) : null;
+    const finalDeployedDate = deployedDate
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(String(deployedDate).trim())
+        ? new Date(`${String(deployedDate).trim()}T12:00:00.000Z`)
+        : new Date(deployedDate))
+      : null;
 
     await db.insert(invoice).values({
       id,
@@ -298,7 +302,13 @@ router.put('/:id', async (req: Request, res: Response) => {
       await Promise.all(uploadPromises);
     }
 
-    const finalDeployedDate = deployedDate !== undefined ? (deployedDate ? new Date(deployedDate) : null) : undefined;
+    const finalDeployedDate = deployedDate !== undefined
+      ? (deployedDate
+        ? (/^\d{4}-\d{2}-\d{2}$/.test(String(deployedDate).trim())
+          ? new Date(`${String(deployedDate).trim()}T12:00:00.000Z`)
+          : new Date(deployedDate))
+        : null)
+      : undefined;
 
     const updateData: any = {
       price: updatedPrice || '0',

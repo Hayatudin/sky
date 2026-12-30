@@ -4,7 +4,7 @@ import React, { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { Copy, Check, ArrowLeft, Loader2, User, Calendar, Globe, Briefcase, GraduationCap, Heart, Baby, Phone, BookOpen, Users, Upload, Image as ImageIcon, FileText, Save, RefreshCw, AlertCircle, Trash2, Video, Edit2, Plus, X, CheckCircle2 } from 'lucide-react';
-import { getFileUrl, cleanLabourId, cn } from '@/lib/utils';
+import { getFileUrl, cleanLabourId, cn, toNoonUtcIso } from '@/lib/utils';
 import { useBrokers } from '@/hooks/useBrokers';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -297,8 +297,8 @@ export default function QuickRegistrationPreviewPage({ params }: { params: Promi
         nationality: editForm.nationality || null,
         religion: editForm.religion || null,
         gender: editForm.gender || null,
-        dateOfBirth: editForm.dateOfBirth ? new Date(editForm.dateOfBirth).toISOString() : null,
-        dateOfExpiry: editForm.dateOfExpiry ? new Date(editForm.dateOfExpiry).toISOString() : null,
+        dateOfBirth: editForm.dateOfBirth ? toNoonUtcIso(editForm.dateOfBirth) : null,
+        dateOfExpiry: editForm.dateOfExpiry ? toNoonUtcIso(editForm.dateOfExpiry) : null,
         brokerId: editForm.brokerId || null,
         issuingCountry: editForm.issuingCountry || null,
         placeOfBirth: editForm.placeOfBirth || null,

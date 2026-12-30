@@ -10,6 +10,18 @@ import { getEntryVideoMap } from '../lib/video-helper';
 const router = Router();
 
 // Safe formatting helper to prevent Invalid Date errors throwing 500 RangeError
+const parseDateInput = (raw: any): Date | null => {
+  if (!raw) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return new Date(`${str}T12:00:00.000Z`);
+  }
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+};
+
 const safeIsoString = (dateVal: any): string | null => {
   if (!dateVal) return null;
   const d = new Date(dateVal);
@@ -523,7 +535,7 @@ router.patch('/candidates/:id', async (req: Request, res: Response) => {
     if (qrCodeStatus !== undefined) updateData.qrCodeStatus = qrCodeStatus;
     if (selectedType !== undefined) updateData.selectedType = selectedType;
     if (travelDate !== undefined) {
-      updateData.travelDate = travelDate ? new Date(travelDate) : null;
+      updateData.travelDate = parseDateInput(travelDate);
     }
     if (agencyStatus !== undefined) updateData.agencyStatus = agencyStatus;
     if (flightStatus !== undefined) updateData.flightStatus = flightStatus;

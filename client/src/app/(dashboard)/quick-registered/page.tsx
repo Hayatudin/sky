@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
 import { useQuickRegistrations } from '@/hooks/useQuickRegistrations';
 import { useBrokers } from '@/hooks/useBrokers';
-import { cn, getFileUrl, cleanLabourId } from '@/lib/utils';
+import { cn, getFileUrl, cleanLabourId, toNoonUtcIso } from '@/lib/utils';
 import { Loader2, ClipboardList, Search, Eye, Calendar, User, ShieldCheck, X, Upload, CheckCircle2, XCircle, ArrowRight, FileText, Trash2, MoreVertical, Edit2, Plus, Phone, Briefcase, GraduationCap, Heart, Baby, Globe, ChevronLeft, ChevronRight, AlertCircle, ChevronDown, FolderOpen } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -764,8 +764,8 @@ export default function QuickRegisteredPage() {
         nationality: editForm.nationality || null,
         religion: editForm.religion || null,
         gender: editForm.gender || null,
-        dateOfBirth: editForm.dateOfBirth ? new Date(editForm.dateOfBirth).toISOString() : null,
-        dateOfExpiry: editForm.dateOfExpiry ? new Date(editForm.dateOfExpiry).toISOString() : null,
+        dateOfBirth: editForm.dateOfBirth ? toNoonUtcIso(editForm.dateOfBirth) : null,
+        dateOfExpiry: editForm.dateOfExpiry ? toNoonUtcIso(editForm.dateOfExpiry) : null,
         brokerId: editForm.brokerId || null,
         issuingCountry: editForm.issuingCountry || null,
         placeOfBirth: editForm.placeOfBirth || null,

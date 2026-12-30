@@ -137,3 +137,91 @@ export function getBrokerAvailableCandidateCount(broker: {
   return broker?._count?.candidates || 0;
 }
 
+/**
+ * Extracts calendar year, month (0-indexed), and day without timezone rollover
+ * for YYYY-MM-DD strings and exact UTC-midnight ISO timestamps.
+ */
+export function getCalendarDateParts(
+  dateInput: string | Date | null | undefined
+): { year: number; month: number; day: number } | null {
+  if (!dateInput) return null;
+  if (typeof dateInput === 'string') {
+    const str = dateInput.trim();
+    if (!str) return null;
+    const dateOnlyMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dateOnlyMatch) {
+      return {
+        year: Number(dateOnlyMatch[1]),
+        month: Number(dateOnlyMatch[2]) - 1,
+        day: Number(dateOnlyMatch[3]),
+      };
+    }
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return null;
+    if (/T00:00:00(?:\.000)?Z$/i.test(str)) {
+      return {
+        year: d.getUTCFullYear(),
+        month: d.getUTCMonth(),
+        day: d.getUTCDate(),
+      };
+    }
+    return {
+      year: d.getFullYear(),
+      month: d.getMonth(),
+      day: d.getDate(),
+    };
+  }
+
+  if (isNaN(dateInput.getTime())) return null;
+  return {
+    year: dateInput.getFullYear(),
+    month: dateInput.getMonth(),
+    day: dateInput.getDate(),
+  };
+}
+
+/**
+ * Counts exact whole calendar days elapsed from `dateInput` up to today (0 = Today).
+ */
+export function getCalendarDayDiff(dateInput: string | Date | null | undefined): number | null {
+  const parts = getCalendarDateParts(dateInput);
+  if (!parts) return null;
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const selectedUtc = Date.UTC(parts.year, parts.month, parts.day);
+  return Math.round((todayUtc - selectedUtc) / (1000 * 60 * 60 * 24));
+}
+
+/**
+ * Converts a YYYY-MM-DD `<input type="date">` value to noon UTC ISO so storage/retrieval
+ * never shifts across timezones (-11h to +11h).
+ */
+export function toNoonUtcIso(dateInput: string | null | undefined): string | null {
+  if (!dateInput) return null;
+  const str = dateInput.trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return `${str}T12:00:00.000Z`;
+  }
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * Converts a date value to a local/calendar YYYY-MM-DD string for `<input type="date">`.
+ */
+export function toInputDateString(dateInput: string | Date | null | undefined): string {
+  const parts = getCalendarDateParts(dateInput);
+  if (!parts) return '';
+  return `${parts.year}-${String(parts.month + 1).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+/**
+ * Formats a date string as M/D/YYYY without timezone off-by-one shifts.
+ */
+export function formatCalendarDateMDY(dateInput: string | Date | null | undefined): string {
+  const parts = getCalendarDateParts(dateInput);
+  if (!parts) return '—';
+  return `${parts.month + 1}/${parts.day}/${parts.year}`;
+}
+

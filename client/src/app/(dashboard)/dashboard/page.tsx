@@ -111,14 +111,17 @@ export default function DashboardPage() {
         body: JSON.stringify(bodyPayload),
       });
       if (!res.ok) throw new Error();
+      const updated = await res.json().catch(() => null);
       setAllCandidates(prev => prev.map(c => c.id === id ? { 
         ...c, 
         isRequested: !current, 
         visaSelected: !current,
         status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
+        visaOrContractNumber: bodyPayload.visaOrContractNumber,
+        visaDate: updated?.visaDate !== undefined ? updated.visaDate : (!current ? new Date().toISOString() : null),
       } : c));
       queryClient.invalidateQueries({ queryKey: ['brokers'] });
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
     } catch { alert('Failed to update status'); }
   };
 

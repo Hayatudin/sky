@@ -29,7 +29,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { getFileUrl, getDownloadUrl, cleanLabourId, cn } from '@/lib/utils';
+import { getFileUrl, getDownloadUrl, cleanLabourId, cn, formatCalendarDateMDY } from '@/lib/utils';
 import { Candidate } from '@/types';
 import { useSession } from '@/lib/auth-client';
 
@@ -80,10 +80,7 @@ const getCandidateAgencyName = (c: AgencyCandidate) => {
 };
 
 const formatToMDY = (dateStr: string | null | undefined) => {
-  if (!dateStr) return '—';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return '—';
-  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+  return formatCalendarDateMDY(dateStr);
 };
 
 const getVisiblePages = (current: number, total: number) => {

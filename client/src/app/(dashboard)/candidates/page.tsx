@@ -8,7 +8,7 @@ import Badge from '@/components/ui/Badge';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { Candidate } from '@/types';
-import { cn, cleanLabourId, getFileUrl, hasWorkExperience } from '@/lib/utils';
+import { cn, cleanLabourId, getFileUrl, hasWorkExperience, toInputDateString } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { authClient } from '@/lib/auth-client';
@@ -268,14 +268,17 @@ export default function CandidatesPage() {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update status');
       }
+      const updated = await res.json().catch(() => null);
       setCandidates(prev => prev.map(c => c.id === id ? { 
         ...c, 
         isRequested: !current, 
         visaSelected: !current,
         status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
+        visaOrContractNumber: bodyPayload.visaOrContractNumber,
+        visaDate: updated?.visaDate !== undefined ? updated.visaDate : (!current ? new Date().toISOString() : null),
       } : c));
       queryClient.invalidateQueries({ queryKey: ['brokers'] });
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
     } catch (err: any) { 
       console.error(err);
       alert(err.message || 'Failed to update status'); 
@@ -318,7 +321,13 @@ export default function CandidatesPage() {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || 'Failed to update flag status');
       }
-      setCandidates(prev => prev.map(c => c.id === id ? { ...c, isFlagged: !current } : c));
+      const updated = await res.json().catch(() => null);
+      setCandidates(prev => prev.map(c => c.id === id ? {
+        ...c,
+        isFlagged: !current,
+        flaggedAt: updated?.flaggedAt !== undefined ? updated.flaggedAt : (!current ? new Date().toISOString() : null),
+      } : c));
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Failed to update flag status');
@@ -363,7 +372,7 @@ export default function CandidatesPage() {
       const matchesSearch = name.includes(query) || passport.includes(query) || shelfId.includes(query);
       const matchesStatus = statusFilter ? c.status === statusFilter : true;
       let matchesDate = true;
-      if (customDate) matchesDate = (c.registeredAt || '').split('T')[0] === customDate;
+      if (customDate) matchesDate = toInputDateString(c.registeredAt) === customDate;
 
       const matchesJob = jobFilter ? c.personalInfo?.job === jobFilter : true;
       const matchesGender = genderFilter ? c.passportData?.gender?.toLowerCase() === genderFilter.toLowerCase() : true;

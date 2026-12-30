@@ -14,7 +14,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { Broker } from '@/types';
 import { api } from '@/lib/api';
-import { getFileUrl, cn } from '@/lib/utils';
+import { getFileUrl, cn, getCalendarDayDiff } from '@/lib/utils';
 import { useSession } from '@/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -560,14 +560,17 @@ export default function BrokerCandidatesPage() {
         throw new Error(errorData.error || 'Failed to update status');
       }
       
+      const updated = await res.json().catch(() => null);
       setCandidates(prev => prev.map(c => c.id === id ? { 
         ...c, 
         isRequested: !current, 
         visaSelected: !current,
         status: !current ? 'visa selected' : 'pending',
-        visaOrContractNumber: bodyPayload.visaOrContractNumber 
+        visaOrContractNumber: bodyPayload.visaOrContractNumber,
+        visaDate: updated?.visaDate !== undefined ? updated.visaDate : (!current ? new Date().toISOString() : null),
       } : c));
       queryClient.invalidateQueries({ queryKey: ['brokers'] });
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
       showToast(!current ? 'Visa Selected status updated!' : 'Visa Selection cancelled!');
     } catch (err: any) { 
       console.error(err);
@@ -611,9 +614,15 @@ export default function BrokerCandidatesPage() {
         body: JSON.stringify({ isFlagged: !currentFlagged }),
       });
       if (!res.ok) throw new Error();
+      const updated = await res.json().catch(() => null);
       setCandidates(prev => prev.map(c =>
-        c.id === candidateId ? { ...c, isFlagged: !currentFlagged } : c
+        c.id === candidateId ? {
+          ...c,
+          isFlagged: !currentFlagged,
+          flaggedAt: updated?.flaggedAt !== undefined ? updated.flaggedAt : (!currentFlagged ? new Date().toISOString() : null),
+        } : c
       ));
+      queryClient.invalidateQueries({ queryKey: ['candidates'] });
       showToast(!currentFlagged ? 'Candidate Flagged' : 'Candidate Unflagged');
     } catch {
       showToast('Failed to update flag status', 'error');
@@ -1790,14 +1799,9 @@ export default function BrokerCandidatesPage() {
 
                       {flaggedFilter === 'flagged' && (() => {
                         const targetDate = candidate.flaggedAt ? new Date(candidate.flaggedAt) : null;
+                        const diffDays = getCalendarDayDiff(candidate.flaggedAt);
                         let daysAgoText = '-';
-                        if (targetDate) {
-                          const now = new Date();
-                          now.setHours(0, 0, 0, 0);
-                          const selected = new Date(targetDate);
-                          selected.setHours(0, 0, 0, 0);
-                          const diffTime = now.getTime() - selected.getTime();
-                          const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+                        if (diffDays !== null) {
                           if (diffDays <= 0) daysAgoText = 'Today';
                           else if (diffDays === 1) daysAgoText = '1 day ago';
                           else daysAgoText = `${diffDays} days ago`;

@@ -40,6 +40,18 @@ const candidateBodySchema = z.object({
   quickRegistrationId: z.string().optional().nullable(),
 }).partial().passthrough();
 
+function parseDateInput(raw: any): Date | null {
+  if (!raw) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return new Date(`${str}T12:00:00.000Z`);
+  }
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 const router = Router();
 
 function normalizeOfficeOrAgency(val?: string | null): string | null {
@@ -539,12 +551,12 @@ router.post('/', async (req: Request, res: Response) => {
       passportNumber: body.passportData.passportNumber,
       surname: body.passportData.surname,
       givenNames: body.passportData.givenNames,
-      dateOfBirth: body.passportData.dateOfBirth ? new Date(body.passportData.dateOfBirth) : new Date(),
+      dateOfBirth: parseDateInput(body.passportData.dateOfBirth) || new Date(),
       gender: body.passportData.gender,
       nationality: sanitizeNationality(body.passportData?.nationality, body.personalInfo?.country, body.passportData?.issuingCountry),
       issuingCountry: body.passportData.issuingCountry,
-      dateOfIssue: body.passportData.dateOfIssue ? new Date(body.passportData.dateOfIssue) : new Date(),
-      dateOfExpiry: body.passportData.dateOfExpiry ? new Date(body.passportData.dateOfExpiry) : new Date(),
+      dateOfIssue: parseDateInput(body.passportData.dateOfIssue) || new Date(),
+      dateOfExpiry: parseDateInput(body.passportData.dateOfExpiry) || new Date(),
       placeOfBirth: body.passportData.placeOfBirth,
 
       idNumber: body.personalInfo.idNumber,
@@ -567,8 +579,8 @@ router.post('/', async (req: Request, res: Response) => {
       skills: body.personalInfo.skills,
       medicalStatus: body.personalInfo.medicalStatus || 'Pending',
       biometricStatus: body.personalInfo.biometricStatus || 'Pending',
-      medicalDate: body.personalInfo.medicalDate ? new Date(body.personalInfo.medicalDate) : null,
-      biometricDate: body.personalInfo.biometricDate ? new Date(body.personalInfo.biometricDate) : null,
+      medicalDate: parseDateInput(body.personalInfo.medicalDate),
+      biometricDate: parseDateInput(body.personalInfo.biometricDate),
       knownConditions: body.personalInfo.knownConditions,
       emergencyContactName: body.personalInfo.emergencyContactName,
       emergencyContactRelation: body.personalInfo.emergencyContactRelation,
@@ -602,7 +614,9 @@ router.post('/', async (req: Request, res: Response) => {
       agencyStatus: body.agencyStatus || req.body.agencyStatus || 'Under Process',
       processStatus: body.processStatus || req.body.processStatus || 'Pending',
       visaOrContractNumber: body.visaOrContractNumber || req.body.visaOrContractNumber || null,
-      visaDate: body.visaDate ? new Date(body.visaDate) : (req.body.visaDate ? new Date(req.body.visaDate) : null)
+      visaDate: (req.body.visaDate || body.visaDate)
+        ? parseDateInput(body.visaDate ?? req.body.visaDate)
+        : ((req.body.isRequested === true || req.body.isRequested === 'true' || body.isRequested === true || req.body.visaSelected === true || req.body.visaSelected === 'true' || body.visaSelected === true || body.status === 'visa selected') ? new Date() : null)
     };
 
     await db.insert(candidate).values(candidateValues);
@@ -919,12 +933,12 @@ router.put('/:id', async (req: Request, res: Response) => {
       passportNumber: body.passportData.passportNumber,
       surname: body.passportData.surname,
       givenNames: body.passportData.givenNames,
-      dateOfBirth: body.passportData.dateOfBirth ? new Date(body.passportData.dateOfBirth) : new Date(),
+      dateOfBirth: parseDateInput(body.passportData.dateOfBirth) || new Date(),
       gender: body.passportData.gender,
       nationality: sanitizeNationality(body.passportData?.nationality, body.personalInfo?.country, body.passportData?.issuingCountry),
       issuingCountry: body.passportData.issuingCountry,
-      dateOfIssue: body.passportData.dateOfIssue ? new Date(body.passportData.dateOfIssue) : new Date(),
-      dateOfExpiry: body.passportData.dateOfExpiry ? new Date(body.passportData.dateOfExpiry) : new Date(),
+      dateOfIssue: parseDateInput(body.passportData.dateOfIssue) || new Date(),
+      dateOfExpiry: parseDateInput(body.passportData.dateOfExpiry) || new Date(),
       placeOfBirth: body.passportData.placeOfBirth,
 
       idNumber: body.personalInfo.idNumber,
@@ -947,8 +961,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       skills: body.personalInfo.skills,
       medicalStatus: body.personalInfo.medicalStatus,
       biometricStatus: body.personalInfo.biometricStatus,
-      medicalDate: body.personalInfo.medicalDate ? new Date(body.personalInfo.medicalDate) : null,
-      biometricDate: body.personalInfo.biometricDate ? new Date(body.personalInfo.biometricDate) : null,
+      medicalDate: parseDateInput(body.personalInfo.medicalDate),
+      biometricDate: parseDateInput(body.personalInfo.biometricDate),
       knownConditions: body.personalInfo.knownConditions,
       emergencyContactName: body.personalInfo.emergencyContactName,
       emergencyContactRelation: body.personalInfo.emergencyContactRelation,
@@ -1123,16 +1137,16 @@ router.patch('/:id', async (req: Request, res: Response) => {
     const existingCandidate = await db.query.candidate.findFirst({ where: eq(candidate.id, id) });
     if (!existingCandidate || existingCandidate.majorAgency !== userAgency) return res.status(404).json({ error: 'Candidate not found' });
 
-    let visaDateVal = body.visaDate;
+    let visaDateVal = body.visaDate !== undefined ? parseDateInput(body.visaDate) : undefined;
     if (body.visaSelected !== undefined) {
       if (body.visaSelected) {
-        visaDateVal = existingCandidate.visaDate || new Date();
+        visaDateVal = (body.visaDate ? parseDateInput(body.visaDate) : null) || existingCandidate.visaDate || new Date();
       } else {
         visaDateVal = null;
       }
     }
 
-    let flaggedAtVal = body.flaggedAt;
+    let flaggedAtVal = body.flaggedAt !== undefined ? parseDateInput(body.flaggedAt) : undefined;
     if (body.isFlagged !== undefined) {
       if (body.isFlagged) {
         flaggedAtVal = (existingCandidate as any).flaggedAt || new Date();
@@ -1168,7 +1182,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
 
     const dateFields = ['dateOfBirth', 'dateOfIssue', 'dateOfExpiry', 'medicalDate', 'biometricDate', 'cvDeadline'];
     dateFields.forEach(f => {
-      if (body[f] !== undefined) updateData[f] = body[f] ? new Date(body[f]) : null;
+      if (body[f] !== undefined) updateData[f] = parseDateInput(body[f]);
     });
 
     const jsonFields = ['languages', 'workExperience', 'skills', 'additionalPhones'];
@@ -1190,7 +1204,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
     if (flaggedAtVal !== undefined) updateData.flaggedAt = flaggedAtVal;
     
     if (body.deployedDate !== undefined) {
-      updateData.deployedDate = body.deployedDate ? new Date(body.deployedDate) : null;
+      updateData.deployedDate = parseDateInput(body.deployedDate);
     }
 
     if (Object.keys(updateData).length === 0) {

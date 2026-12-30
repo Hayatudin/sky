@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import Input from '@/components/ui/Input';
 import { Candidate } from '@/types';
 import { TableSkeleton } from '@/components/ui/TableSkeleton';
-import { cn } from '@/lib/utils';
+import { cn, getCalendarDayDiff, toInputDateString, toNoonUtcIso } from '@/lib/utils';
 
 import { useCandidates } from '@/hooks/useCandidates';
 import { useBrokers } from '@/hooks/useBrokers';
@@ -117,7 +117,7 @@ function DirectRegistrationModal({ onClose, onSuccess, brokers }: { onClose: () 
           },
           agency,
           visaOrContractNumber: visaOrContractNumber || null,
-          visaDate: visaDate ? new Date(visaDate).toISOString() : null,
+          visaDate: visaDate ? toNoonUtcIso(visaDate) : new Date().toISOString(),
           isRequested: true,
           visaSelected: true,
           status: 'visa selected',
@@ -654,7 +654,7 @@ export default function RequestedPage() {
 
   const openDeployDateModal = (c: Candidate) => {
     setOpenMenuId(null);
-    const currentDate = c.deployedDate ? new Date(c.deployedDate).toISOString().split('T')[0] : '';
+    const currentDate = toInputDateString(c.deployedDate);
     setDeployDateValue(currentDate);
     setDeployDateModal({
       candidateId: c.id,
@@ -666,13 +666,14 @@ export default function RequestedPage() {
   const saveDeployedDate = async () => {
     if (!deployDateModal) return;
     try {
+      const normalizedDate = deployDateValue ? toNoonUtcIso(deployDateValue) : null;
       const res = await api(`/api/candidates/${deployDateModal.candidateId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deployedDate: deployDateValue || null }),
+        body: JSON.stringify({ deployedDate: normalizedDate }),
       });
       if (!res.ok) throw new Error();
-      mutate(prev => prev.map(cand => cand.id === deployDateModal.candidateId ? { ...cand, deployedDate: deployDateValue || null } : cand));
+      mutate(prev => prev.map(cand => cand.id === deployDateModal.candidateId ? { ...cand, deployedDate: normalizedDate } : cand));
       queryClient.invalidateQueries({ queryKey: ['deployments'] });
       setDeployDateModal(null);
     } catch {
@@ -835,16 +836,11 @@ export default function RequestedPage() {
                 paginated.map((c, index) => {
                   const rollNumber = (currentPage - 1) * ITEMS_PER_PAGE + index + 1;
                   
-                  // Calculate days elapsed since visa selection
-                  const targetDate = c.visaDate ? new Date(c.visaDate) : (c.registeredAt ? new Date(c.registeredAt) : null);
+                  // Calculate exact days elapsed since visa selection
+                  const targetDate = c.visaDate || c.registeredAt || null;
+                  const diffDays = getCalendarDayDiff(targetDate);
                   let daysAgoText = 'Pending';
-                  if (targetDate) {
-                    const now = new Date();
-                    now.setHours(0, 0, 0, 0);
-                    const selected = new Date(targetDate);
-                    selected.setHours(0, 0, 0, 0);
-                    const diffTime = now.getTime() - selected.getTime();
-                    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+                  if (diffDays !== null) {
                     if (diffDays <= 0) {
                       daysAgoText = 'Today';
                     } else if (diffDays === 1) {
