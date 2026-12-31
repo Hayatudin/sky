@@ -4,10 +4,11 @@ import RawasiTemplate from '@/components/cv/templates/RawasiTemplate';
 import AzmTemplate from '@/components/cv/templates/AzmTemplate';
 import MazayaTemplate from '@/components/cv/templates/MazayaTemplate';
 import KU2Template from '@/components/cv/templates/KU2Template';
+import AlwaseetTemplate from '@/components/cv/templates/AlwaseetTemplate';
 import NorthGateTemplate from '@/components/cv/templates/NorthGateTemplate';
 import DaeymanTemplate from '@/components/cv/templates/DaeymanTemplate';
 
-export type CVTemplateId = 'rawasi' | 'azm' | 'mazaya' | 'khuzam' | 'northgate' | 'daeyman';
+export type CVTemplateId = 'rawasi' | 'azm' | 'mazaya' | 'khuzam' | 'alwaseet' | 'northgate' | 'daeyman';
 
 export const DEFAULT_CV_TEMPLATE_ID: CVTemplateId = 'rawasi';
 
@@ -82,6 +83,19 @@ export const CV_TEMPLATES: CVTemplateDefinition[] = [
     bgLight: 'bg-emerald-50',
     agency: 'Sky',
     component: KU2Template,
+  },
+  {
+    id: 'alwaseet',
+    name: 'Al Waseet',
+    shortName: 'Al Waseet',
+    fullName: 'ALWASEET ALMUTAMED RECRUITMENT OFFICE',
+    category: 'Classic',
+    description: 'Alwaseet Almutamed recruitment',
+    color: 'bg-blue-700',
+    textColor: 'text-blue-700',
+    bgLight: 'bg-blue-50',
+    agency: 'Sky',
+    component: AlwaseetTemplate,
   },
   // ── Fenero Templates ───────────────────────────────────────────────
   {
@@ -175,6 +189,10 @@ const LEGACY_TEMPLATE_MAP: Record<string, CVTemplateId> = {
   'ku-2': 'khuzam',
   khuzam: 'khuzam',
   'khuzam-alhuwaizi': 'khuzam',
+  alwaseet: 'alwaseet',
+  alwasit: 'alwaseet',
+  'al-waseet': 'alwaseet',
+  'al-wasit': 'alwaseet',
   ussus: 'rawasi',
   'al-shablan': 'rawasi',
   alshablan: 'rawasi',

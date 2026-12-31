@@ -318,11 +318,49 @@ function DaeymanMiniPreview() {
   );
 }
 
+// ─── Al Waseet Preview ───────────────────────────────────────────────────────
+function AlwaseetMiniPreview() {
+  return (
+    <div className="w-full h-full flex flex-col bg-white overflow-hidden">
+      <div className="shrink-0 px-2 py-1.5 bg-white border-b-2 border-[#1e40af]/40 flex items-center justify-center gap-1.5">
+        <div className="w-3 h-3 rounded-sm bg-[#1e40af] flex items-center justify-center shrink-0">
+          <div className="w-1.5 h-1.5 rounded-full bg-[#16a34a]" />
+        </div>
+        <div className="text-left min-w-0">
+          <div className="text-[4.5px] font-black text-[#1e3a8a] uppercase truncate">ALWASEET ALMUTAMED</div>
+          <div className="text-[3px] text-[#15803d] uppercase tracking-wider truncate">Recruitment Office</div>
+        </div>
+      </div>
+
+      <div className="flex-1 p-2 flex flex-col gap-1.5">
+        <div className="flex gap-1.5 h-[36%]">
+          <div className="w-[30%] border border-slate-700/70 bg-slate-100 rounded-[1px]" />
+          <div className="flex-1 border border-slate-700/70 flex flex-col justify-between p-1 gap-0.5">
+            <div className="h-[3px] w-full bg-[#0066cc]/75 rounded-full" />
+            <div className="h-[2.5px] w-4/5 bg-slate-400/70 rounded-full" />
+            <div className="h-[2.5px] w-3/5 bg-slate-400/50 rounded-full" />
+          </div>
+        </div>
+        <div className="flex-1 flex gap-1.5">
+          <div className="w-[36%] border border-slate-700/70 bg-slate-100 rounded-[1px]" />
+          <div className="flex-1 border border-slate-700/70 flex flex-col gap-[2.5px] p-1">
+            <div className="h-[4px] w-full bg-[#b0c4de]" />
+            {[85, 70, 90, 65, 80, 75].map((w, i) => (
+              <div key={i} className="h-[2.5px] rounded-full bg-[#0066cc]/55" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const TEMPLATE_PREVIEWS: Record<string, React.FC> = {
   rawasi: RawasiMiniPreview,
   azm: AzmMiniPreview,
   mazaya: MazayaMiniPreview,
   khuzam: KhuzamMiniPreview,
+  alwaseet: AlwaseetMiniPreview,
   northgate: NorthGateMiniPreview,
   daeyman: DaeymanMiniPreview,
 };
@@ -333,6 +371,7 @@ const TEMPLATE_ACCENTS: Record<string, { dot: string; ring: string; shadow: stri
   azm:       { dot: 'bg-emerald-600', ring: 'border-emerald-600', shadow: 'shadow-emerald-600/15' },
   mazaya:    { dot: 'bg-[#2563a8]',  ring: 'border-[#2563a8]', shadow: 'shadow-[#2563a8]/15'  },
   khuzam:    { dot: 'bg-[#10b981]',  ring: 'border-[#0066cc]', shadow: 'shadow-[#0066cc]/15'  },
+  alwaseet:  { dot: 'bg-blue-700',   ring: 'border-blue-700',  shadow: 'shadow-blue-700/15'   },
   northgate: { dot: 'bg-sky-600',    ring: 'border-sky-600', shadow: 'shadow-sky-600/15' },
   daeyman:   { dot: 'bg-teal-600',   ring: 'border-teal-600', shadow: 'shadow-teal-600/15' },
 };

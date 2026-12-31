@@ -151,6 +151,8 @@ const TEMPLATE_MAP: Record<string, string> = {
   'tmpl-mazaya': 'CV MA.docx',
   'tmpl-khuzam': 'CV KU2.docx',
   'tmpl-ku2': 'CV KU2.docx',
+  'tmpl-alwaseet': 'CV ALM.docx',
+  'tmpl-alwasit': 'CV ALM.docx',
 };
 
 router.post('/generate', async (req: Request, res: Response) => {

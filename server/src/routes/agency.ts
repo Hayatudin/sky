@@ -67,6 +67,7 @@ function inferAgencyFromEmail(email: string): string | null {
   if (e.includes('azm') || e.includes('alinjaz')) return 'azm';
   if (e.includes('mazaya')) return 'mazaya';
   if (e.includes('khuzam') || e.includes('ku2')) return 'khuzam';
+  if (e.includes('waseet') || e.includes('wasit')) return 'alwaseet';
   return null;
 }
 

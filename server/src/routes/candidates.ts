@@ -61,6 +61,7 @@ function normalizeOfficeOrAgency(val?: string | null): string | null {
   if (clean === 'north gate' || clean === 'north-gate') return 'northgate';
   if (clean === 'daeyman alawael' || clean === 'daeyman-alawael') return 'daeyman';
   if (clean === 'ku2' || clean === 'ku-2' || clean === 'khuzam alhuwaizi' || clean === 'khuzam-alhuwaizi') return 'khuzam';
+  if (clean === 'al waseet' || clean === 'al-waseet' || clean === 'alwasit' || clean === 'al wasit' || clean === 'al-wasit' || clean === 'alwaseet almutamed') return 'alwaseet';
   return clean;
 }
 
